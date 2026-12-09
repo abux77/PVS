@@ -64,26 +64,25 @@ The keypad uses the printed labels shown below:
 | Tap B | Toggle sample mode: pot 1 rate (direction reversed), pot 2 bit depth |
 | Press A + D together | Stop speech and mount the USB editing drive; eject to resume |
 | Press a phrase key during playback | Stop the current phrase and start the selected phrase from the beginning |
-| Hold D + keys 1–9, *, 0, # | Load phrase bank 1–12 |
-| Tap D | Enter or cancel preset mode |
-| Preset mode: short keys 1–9, *, 0, # | Recall preset, speak confirmation, exit |
-| Preset mode: hold keys 1–9, *, 0, # ≥2 s | Store preset, speak confirmation, exit |
+| Tap D | Enter or exit Bank Mode (compact OLED phrase list: keys 1–9, *, 0, # load banks 1–12; pot 2 scrolls rows; pot 1 pans long phrases) |
+| Hold D + keys 1–9, *, 0, # (release <2 s) | Recall preset, speak confirmation |
+| Hold D + keys 1–9, *, 0, # (hold ≥2 s) | Store current voice to preset, speak confirmation |
 | Tap C | Toggle chromatic mode: keys 1–9, *, 0, # replay the last phrase at C–B |
 | Tap A | Toggle voice mode: pot 1 mouth, pot 2 throat |
 | Hold B/C/A + phrase, release phrase | Store sample/pitch/voice lock |
 | Hold that phrase ≥2 s | Clear that lock group |
 | Hold D, press B | Immediately clear all locks in this bank |
 
-Sample, Preset, Chromatic and Voice modes are mutually exclusive. Tapping a
+Sample, Bank, Chromatic and Voice modes are mutually exclusive. Tapping a
 different mode button leaves the previous mode; tapping the active mode returns
-to Normal. Bank, lock and USB-edit chords keep their existing behavior. Each pot waits
+to Normal. Preset, lock and USB-edit chords keep their existing behavior. Each pot waits
 for 800 counts of movement on the reference's 16-bit scale after its context
 changes or a preset is recalled. The selected sample rate persists when sample
 mode is turned off. Voice modulation happens before each word; rate modulation
 also runs during playback. Locked groups override the relevant live controls
 for their phrase and leave the global voice intact.
 
-LED pairs are sample blue (1–2), preset green (3–4), pitch red (5–6), and voice
+LED pairs are sample blue (1–2), bank green (3–4), pitch red (5–6), and voice
 white (7–8). Default voice is speed 72, pitch 96, mouth 128, throat 128, 22050 Hz,
 8 bits. The supplied factory startup file selects bank 3 and preset 1.
 

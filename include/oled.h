@@ -13,5 +13,11 @@ void oled_print_status(void);
 
 void oled_notice(const char *top, const char *middle);
 
+#define OLED_BANK_VISIBLE_ROWS 6u
+#define OLED_BANK_VISIBLE_COLS 18u
+/* Compact 128x64 bank phrase browser: header + 6 small-text rows + scrollbar. */
+void oled_bank_list(unsigned bank, const char *const lines[12], unsigned count,
+                    unsigned scroll_row, unsigned scroll_col);
+
 /* Override the boot splash for an imminent firmware reboot. */
 void oled_flash_screen(unsigned build);

@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "pvs.h"
+#include "oled.h"
 #include "pvs_config.h"
 #include "matrix.h"
 #include "pots.h"
@@ -176,6 +177,9 @@ static void boot(void) {
 }
 uint64_t test_time_us;
 static char screen[3][32];
+static bool bank_screen_active;
+static unsigned bank_screen_bank, bank_screen_count, bank_screen_row, bank_screen_col;
+static char bank_screen_first[64];
 static void tick(uint32_t elapsed) { now_ms += elapsed; test_time_us=(uint64_t)now_ms*1000u; pvs_task(); }
 static void event(uint16_t pressed, uint16_t released, uint32_t elapsed) {
     now_ms += elapsed;
@@ -193,7 +197,8 @@ static void pair(unsigned first, uint8_t r, uint8_t g, uint8_t b) {
         assert(leds[i][0] == r && leds[i][1] == g && leds[i][2] == b);
     }
 }
-static void select_bank(unsigned bank) { press(16); tap(bank); release(16); }
+static void select_bank(unsigned bank) { tap(16); tap(bank); tap(16); }
+static void recall_preset_chord(unsigned slot) { press(16); tap(slot); release(16); }
 static void lock_short(unsigned modifier, unsigned phrase) { press(modifier); tap(phrase); release(modifier); }
 
 static void test_startup(void) {
@@ -302,21 +307,71 @@ static void test_presets(void) {
     disk_preset_mask = 1u << 1;
     disk_presets[1] = voice_values(77, 88, 99, 111, 12350, 4);
     boot();
-    tap(16); pair(2, 0, 255, 0);
-    tap(2); pair(2, 0, 0, 0);
+    /* Hold D + tap key recalls preset without entering bank mode. */
+    recall_preset_chord(2); pair(2, 0, 0, 0);
     assert(disk_preset == 2 && startup_writes == 1);
     assert(spoken_count == 2 && !strcmp(spoken[0].text, "Preset") && !strcmp(spoken[1].text, "loaded"));
     assert(spoken[0].voice.speed == 77 && spoken[0].voice.bit_depth == 4);
     clear_spoken(); tap(1);
     assert(spoken[0].voice.pitch == 88); /* Recall re-arms both pots. */
-    tap(16); press(3); tick(1999); assert(preset_writes == 0);
+    /* Hold D + hold key >= 2s stores preset; releasing does not recall or enter bank mode. */
+    press(16); press(3); tick(1999); assert(preset_writes == 0);
     tick(1); assert(preset_writes == 1 && (disk_preset_mask & (1u << 2)));
     assert(disk_presets[2].speed == 77 && disk_presets[2].sample_rate == 12350);
     assert(!strcmp(spoken[spoken_count - 1].text, "stored"));
-    release(3); pair(2, 0, 0, 0);
-    unsigned calls = speech_calls; tap(16); tap(12);
-    assert(speech_calls == calls); pair(2, 0, 0, 0); /* Empty preset exits. */
-    tap(16); tap(16); pair(2, 0, 0, 0); /* D cancels. */
+    unsigned calls_after_store = speech_calls;
+    release(3); release(16); pair(2, 0, 0, 0);
+    assert(speech_calls == calls_after_store);
+    /* Empty preset chord does not speak or enter bank mode. */
+    unsigned calls = speech_calls; recall_preset_chord(12);
+    assert(speech_calls == calls); pair(2, 0, 0, 0);
+    /* Bare tap D enters bank mode and tapping D again cancels it. */
+    tap(16); pair(2, 0, 255, 0);
+    tap(16); pair(2, 0, 0, 0);
+}
+
+static void test_bank_browser(void) {
+    snprintf(bank_one_text, sizeof bank_one_text, "a very long phrase for horizontal panning test");
+    disk_preset_mask = 1u << 0;
+    disk_presets[0] = voice_values(60, 80, 100, 120, 16000, 6);
+    boot(); tick(3100);
+    assert(!bank_screen_active);
+    /* Tap D enters persistent Bank Mode and displays bank 1 phrases starting at 0,0. */
+    tap(16); tick(60);
+    pair(2, 0, 255, 0);
+    pvs_controls_t ctrl; pvs_controls_read(&ctrl);
+    assert(ctrl.mode == 4 && ctrl.hardware_mask == 0);
+    assert(bank_screen_active && bank_screen_bank == 1 && bank_screen_count == 12);
+    assert(bank_screen_row == 0 && bank_screen_col == 0);
+    assert(!strcmp(bank_screen_first, bank_one_text));
+    /* Pot 2 scrolls rows (0..6) and Pot 1 pans horizontally after pickup, without touching voice. */
+    raw2 = 32768 + 799; tick(60);
+    assert(bank_screen_row == 0);
+    raw2 = 65535; tick(60);
+    assert(bank_screen_row == 6);
+    raw2 = 0; tick(60);
+    assert(bank_screen_row == 0);
+    raw1 = 65535; tick(60);
+    assert(bank_screen_col == strlen(bank_one_text) - OLED_BANK_VISIBLE_COLS);
+    pvs_controls_read(&ctrl);
+    assert(ctrl.voice.speed == 72 && ctrl.voice.pitch == 96 && ctrl.hardware_mask == 0);
+    /* Pressing another bank key loads it, stays in Bank Mode, and resets scroll to 0,0. */
+    tap(2); tick(60);
+    pair(2, 0, 255, 0);
+    assert(disk_bank == 2 && startup_writes == 1 && speech_calls == 0);
+    assert(bank_screen_active && bank_screen_bank == 2 && bank_screen_row == 0 && bank_screen_col == 0);
+    /* Hold D + tap key inside Bank Mode recalls preset without leaving Bank Mode. */
+    recall_preset_chord(1);
+    pair(2, 0, 255, 0);
+    assert(disk_preset == 1 && !strcmp(spoken[spoken_count - 1].text, "loaded"));
+    tick(1600);
+    assert(bank_screen_active && bank_screen_bank == 2);
+    /* Tap D exits Bank Mode back to Normal and re-arms pot pickup. */
+    tap(16); tick(60);
+    pair(2, 0, 0, 0);
+    assert(!bank_screen_active && !strcmp(screen[0], "NORMAL"));
+    clear_spoken(); tap(1);
+    assert(!strcmp(spoken[0].text, "bank2") && spoken[0].voice.speed == 60 && spoken[0].voice.pitch == 80);
 }
 
 static void test_locks(void) {
@@ -380,13 +435,16 @@ static void test_edit(void) {
 }
 
 static void test_bank_priority(void) {
+    disk_preset_mask = 1u << 1;
+    disk_presets[1] = voice_values(70, 90, 128, 128, 22050, 8);
     boot(); press(16); press(14); tap(2); release(14); release(16);
-    assert(disk_bank == 2 && lock_writes == 1); /* Clear all, then D bank priority. */
-    assert(disk_locks[1][1].flags == 0 && speech_calls == 0);
+    assert(disk_preset == 2 && lock_writes == 1); /* Clear all, then D preset priority over B lock. */
+    assert(disk_locks[0][1].flags == 0);
     pair(0, 0, 0, 0); pair(2, 0, 0, 0);
+    select_bank(2); assert(disk_bank == 2);
     disk_bank_available[2] = false;
     select_bank(3); assert(disk_bank == 2);
-    tap(1); assert(!strcmp(spoken[0].text, "bank2"));
+    clear_spoken(); tap(1); assert(!strcmp(spoken[0].text, "bank2"));
 }
 
 
@@ -489,14 +547,14 @@ static void test_display_notices(void) {
     boot(); tick(60);
     assert(!strcmp(screen[0],"BANK 1") && !strcmp(screen[1],"LOADED"));
     tick(1500); assert(!strcmp(screen[0],"NORMAL"));
-    select_bank(2); tick(60);
-    assert(!strcmp(screen[0],"BANK 2") && !strcmp(screen[1],"LOADED"));
-    tick(1500); assert(!strcmp(screen[0],"NORMAL"));
+    tap(16); tap(2); tick(60);
+    assert(bank_screen_active && bank_screen_bank == 2);
+    tap(16); tick(60); assert(!bank_screen_active && !strcmp(screen[0],"NORMAL"));
     lock_short(15,1); tick(60);
     assert(!strcmp(screen[0],"PARAMETER") && !strcmp(screen[1],"LOCKED"));
-    tap(16); press(1); tick(2000); release(1); tick(60);
+    press(16); press(1); tick(2000); release(1); release(16); tick(60);
     assert(!strcmp(screen[0],"PRESET") && !strcmp(screen[1],"STORED"));
-    tap(16); tap(1); tick(60);
+    recall_preset_chord(1); tick(60);
     assert(!strcmp(screen[0],"PRESET") && !strcmp(screen[1],"LOADED"));
     tick(1500); assert(!strcmp(screen[0],"NORMAL"));
     press(13); press(16); tick(60); tick(60);
@@ -732,6 +790,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "word_modulation")) test_word_modulation();
     else if (!strcmp(argv[1], "chromatic_last")) test_chromatic_last();
     else if (!strcmp(argv[1], "presets")) test_presets();
+    else if (!strcmp(argv[1], "bank_browser")) test_bank_browser();
     else if (!strcmp(argv[1], "locks")) test_locks();
     else if (!strcmp(argv[1], "locked_sample")) test_locked_sample();
     else if (!strcmp(argv[1], "edit")) test_edit();
@@ -754,6 +813,7 @@ void pvs_build_print_status(void) {}
 
 void oled_init(void) {}
 void oled_show(const char *mode, const char *p1, const char *p2) {
+    bank_screen_active = false;
     snprintf(screen[0],32,"%s",mode);
     snprintf(screen[1],32,"%s",p1);
     snprintf(screen[2],32,"%s",p2);
@@ -762,12 +822,24 @@ void oled_task(void) {}
 void oled_print_status(void) {}
 
 void oled_message(const char *top, const char *middle, const char *bottom) {
+    bank_screen_active = false;
     snprintf(screen[0],32,"%s",top);
     snprintf(screen[1],32,"%s",middle);
     snprintf(screen[2],32,"%s",bottom);
 }
 
 void oled_notice(const char *top, const char *middle) { oled_message(top,middle,""); }
+
+void oled_bank_list(unsigned bank, const char *const lines[12], unsigned count,
+                    unsigned scroll_row, unsigned scroll_col) {
+    bank_screen_active = true;
+    bank_screen_bank = bank;
+    bank_screen_count = count;
+    bank_screen_row = scroll_row;
+    bank_screen_col = scroll_col;
+    snprintf(bank_screen_first, sizeof bank_screen_first, "%s",
+             (lines && count && lines[0]) ? lines[0] : "");
+}
 
 bool storage_prepare_bootsel(void) { assert(!audio_busy && !edit_active); return true; }
 

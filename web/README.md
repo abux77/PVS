@@ -90,7 +90,7 @@ PVS PARAMS 1 <speed> <pitch> <mouth> <throat> <rate> <bits> <hardware-mask> <loc
 ```
 
 Mask bits 0–5 correspond to the parameter order above. Mode values 0–6 mean
-Normal, Voice, Sample, Chromatic, Preset, USB edit, firmware update. Results
+Normal, Voice, Sample, Chromatic, Bank, USB edit, firmware update. Results
 are `ok`, `hardware`, `locked`, `range`, `unavailable`, `parameter`, or `syntax`.
 A rejection leaves values unchanged and includes the current state. Numeric
 input is bounded before conversion and before assignment. Each response is

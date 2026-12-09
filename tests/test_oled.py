@@ -101,6 +101,17 @@ int main(int argc,char **argv) {
     for (unsigned i=0;i<100;++i) {fake_time+=1000;oled_task();}
     assert(!inverted && calls==previous_calls+1 && data_calls==previous_data);
     assert(!memcmp(normal,ram,sizeof normal));
+    const char *phrases[12] = {"We are","information","a, e, i","TIYNIY TAYNIY GAYAENTS","black cars","six","our next song is","i love my calculator","phrase 2, button 11","the life i choose","bisector","number sign"};
+    oled_bank_list(2, phrases, 12, 0, 0);
+    for (unsigned i=0;i<100;++i) {fake_time+=1000;oled_task();}
+    uint8_t bank_top[1024]; memcpy(bank_top, ram, sizeof bank_top);
+    lit=0; for(unsigned i=0;i<1024;++i) if(bank_top[i]) ++lit;
+    assert(lit>200);
+    oled_bank_list(2, phrases, 12, 99, 50); /* Out-of-range scroll clamps cleanly. */
+    for (unsigned i=0;i<100;++i) {fake_time+=1000;oled_task();}
+    assert(memcmp(bank_top, ram, sizeof ram));
+    oled_bank_list(12, NULL, 0, 0, 0);
+    for (unsigned i=0;i<100;++i) {fake_time+=1000;oled_task();}
     steady=calls;
     oled_show("XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXEXCESS",NULL,"");fail=true;
     fake_time+=1000;oled_task();

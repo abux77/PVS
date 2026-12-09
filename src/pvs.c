@@ -16,7 +16,7 @@
 
 typedef enum {
     POT_SPEED, POT_PITCH, POT_MOUTH, POT_THROAT, POT_RATE, POT_BITS,
-    POT_CHROMATIC, POT_UNASSIGNED
+    POT_CHROMATIC, POT_BANK_PAN, POT_BANK_SCROLL, POT_UNASSIGNED
 } pot_context_t;
 typedef struct {
     pot_context_t context;
@@ -26,10 +26,11 @@ typedef struct {
 
 /* User-selected modes are mutually exclusive; a bare active-mode tap
  * returns to Normal. Modifier chords retain their separate semantics. */
-static bool sample_mode, pitch_mode, voice_mode, preset_mode;
+static bool sample_mode, pitch_mode, voice_mode, bank_mode;
 static bool modifier_down[4], modifier_used[4];
 static phrase_bank_t phrases, bank_scratch;
 static unsigned bank = 1, last_preset;
+static unsigned bank_scroll_row, bank_scroll_col;
 static uint32_t phrase_revision;
 static sam_voice_t voice = {
     PVS_DEFAULT_SPEED, PVS_DEFAULT_PITCH, PVS_DEFAULT_MOUTH,
@@ -47,7 +48,7 @@ static float active_ratio = 1.0f;
 static int lock_button = -1, preset_button = -1;
 static uint8_t lock_group;
 static uint32_t lock_started, preset_started;
-static bool lock_cleared;
+static bool lock_cleared, preset_stored;
 static bool initialized;
 static int playing_button = -1;
 static int requested_button = -1;
@@ -92,7 +93,8 @@ static const char *const pitch_names[12] = {
     "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"
 };
 static const char *const context_names[] = {
-    "speed", "pitch", "mouth", "throat", "sample rate", "bit depth", "chromatic pitch", "unassigned"
+    "speed", "pitch", "mouth", "throat", "sample rate", "bit depth",
+    "chromatic pitch", "bank pan", "bank scroll", "unassigned"
 };
 
 static int map_raw(uint16_t raw, int minimum, int maximum) {
@@ -131,6 +133,19 @@ static void display_notice(const char *top, const char *middle) {
     oled_notice(notice_top,notice_middle);
 }
 
+static unsigned bank_max_pan(void) {
+    unsigned max_pan = 0u;
+    for (unsigned i = 0; i < phrases.count && i < 12u; ++i) {
+        unsigned len = 0u;
+        while (len < PVS_MAX_PHRASE && phrases.item[i].text[len]) ++len;
+        if (len > OLED_BANK_VISIBLE_COLS) {
+            unsigned pan = len - OLED_BANK_VISIBLE_COLS;
+            if (pan > max_pan) max_pan = pan;
+        }
+    }
+    return max_pan;
+}
+
 static void update_pots(bool announce);
 
 static void display_task(void) {
@@ -142,13 +157,19 @@ static void display_task(void) {
         char first[24], second[24];
         /* Display the controls the pots currently edit, rather than a
          * phrase lock's temporary override. */
-        const char *mode = storage_edit_active() ? "USB EDIT" : preset_mode ? "PRESET" :
+        const char *mode = storage_edit_active() ? "USB EDIT" : bank_mode ? "BANK" :
             sample_mode ? "SAMPLE" : pitch_mode ? "CHROMATIC" : voice_mode ? "VOICE" : "NORMAL";
         if (storage_edit_active()) {
             notice_active = false;
             oled_message("USB EDIT","SAVE FILES","EJECT FILES");
         } else if (notice_active && (uint32_t)(now-notice_started) < notice_duration) {
             oled_notice(notice_top,notice_middle);
+        } else if (bank_mode) {
+            notice_active = false;
+            const char *lines[12] = {0};
+            for (unsigned i = 0; i < phrases.count && i < 12u; ++i)
+                lines[i] = phrases.item[i].text;
+            oled_bank_list(bank, lines, phrases.count, bank_scroll_row, bank_scroll_col);
         } else {
             notice_active = false;
             if (sample_mode) {
@@ -177,7 +198,7 @@ static void update_leds(void) {
     ws2812_clear();
     for (unsigned i = 0; i < 2; ++i) {
         if (sample_mode) ws2812_set(i, 0, 0, 255);
-        if (preset_mode) ws2812_set(i + 2, 0, 255, 0);
+        if (bank_mode) ws2812_set(i + 2, 0, 255, 0);
         if (pitch_mode) ws2812_set(i + 4, 255, 0, 0);
         if (voice_mode) ws2812_set(i + 6, 255, 255, 255);
     }
@@ -186,8 +207,8 @@ static void update_leds(void) {
 
 static void update_contexts(bool force) {
     pot_context_t contexts[2] = {
-        sample_mode ? POT_RATE : voice_mode ? POT_MOUTH : POT_SPEED,
-        pitch_mode ? POT_CHROMATIC : sample_mode ? POT_BITS : voice_mode ? POT_THROAT : POT_PITCH
+        bank_mode ? POT_BANK_PAN : sample_mode ? POT_RATE : voice_mode ? POT_MOUTH : POT_SPEED,
+        bank_mode ? POT_BANK_SCROLL : pitch_mode ? POT_CHROMATIC : sample_mode ? POT_BITS : voice_mode ? POT_THROAT : POT_PITCH
     };
     uint16_t raw[2];
     pots_read(&raw[0], &raw[1]);
@@ -254,6 +275,18 @@ static void update_pots(bool announce) {
             case POT_THROAT: voice.throat = (uint8_t)map_raw(raw[i], 255, 1); break;
             case POT_RATE: voice.sample_rate = rate_from_raw(raw[i]); break;
             case POT_BITS: voice.bit_depth = bits_from_raw(raw[i]); break;
+            case POT_BANK_PAN: {
+                unsigned max_pan = bank_max_pan();
+                bank_scroll_col = max_pan ? (unsigned)(((uint32_t)raw[i] * (max_pan + 1u)) >> 16u) : 0u;
+                if (bank_scroll_col > max_pan) bank_scroll_col = max_pan;
+                break;
+            }
+            case POT_BANK_SCROLL: {
+                const unsigned max_row = 12u - OLED_BANK_VISIBLE_ROWS;
+                bank_scroll_row = (unsigned)(((uint32_t)raw[i] * (max_row + 1u)) >> 16u);
+                if (bank_scroll_row > max_row) bank_scroll_row = max_row;
+                break;
+            }
             default: break;
         }
     }
@@ -277,7 +310,7 @@ void pvs_controls_read(pvs_controls_t *state) {
     *state = (pvs_controls_t){.voice = voice,
         .busy = sam_pvs_is_busy(),
         .editable = initialized && !storage_edit_active() && !boot_request && !button_edit,
-        .mode = storage_edit_active() ? 5 : boot_request ? 6 : preset_mode ? 4 :
+        .mode = storage_edit_active() ? 5 : boot_request ? 6 : bank_mode ? 4 :
                 pitch_mode ? 3 : sample_mode ? 2 : voice_mode ? 1 : 0};
     uint16_t raw[2];
     pots_read(&raw[0], &raw[1]);
@@ -384,7 +417,7 @@ static void speech_service(void *unused) {
     if (deferred_count < DEFERRED_EVENTS) {
         matrix_state_t event = matrix_scan();
         if (!edit_chord(event)) {
-            if (playing_button >= 0 && !(event.down & 0xf000u)) {
+            if (playing_button >= 0 && !bank_mode && !(event.down & 0xf000u)) {
                 for (unsigned button = 0; button < 12; ++button) {
                     if (!(event.pressed & (1u << button))) continue;
                     if (!pitch_mode && button >= phrases.count) continue;
@@ -435,14 +468,21 @@ static bool load_bank(unsigned selected, bool save) {
     }
     phrases = bank_scratch;
     bank = selected;
+    bank_scroll_row = 0;
+    bank_scroll_col = 0;
     memset(locks, 0, sizeof locks);
     if (!storage_load_locks(bank, locks)) printf("Bank %u lock file unavailable\n", bank);
     ++phrase_revision;
     if (save) save_startup();
     printf("Phrase bank %u loaded (%u phrases)\n", bank, phrases.count);
-    char title[24];
-    snprintf(title,sizeof title,"BANK %u",bank);
-    display_notice(title,"LOADED");
+    if (bank_mode) {
+        notice_active = false;
+        update_contexts(true);
+    } else {
+        char title[24];
+        snprintf(title,sizeof title,"BANK %u",bank);
+        display_notice(title,"LOADED");
+    }
     return true;
 }
 
@@ -581,10 +621,10 @@ void pvs_print_status(void) {
     printf("PVS native SAM: bank%u startup preset%c phrases%u storage:%s\n",
            bank, last_preset ? keypad_label(last_preset - 1) : '-', phrases.count,
            storage_edit_active() ? "USB EDIT" : storage_is_ready() ? "mounted" : "factory fallback");
-    printf("Keypad: A=Voice B=Sample C=Chromatic D=Preset/bank; A+D=USB edit; B+C=BOOTSEL\n");
+    printf("Keypad: A=Voice B=Sample C=Chromatic D=Bank/preset; A+D=USB edit; B+C=BOOTSEL\n");
     print_voice();
-    printf("Modes sample:%u preset:%u pitch:%u voice:%u; word modulation ON\n",
-           sample_mode, preset_mode, pitch_mode, voice_mode);
+    printf("Modes sample:%u bank:%u pitch:%u voice:%u; word modulation ON\n",
+           sample_mode, bank_mode, pitch_mode, voice_mode);
     printf("Pot1:%s %s Pot2:%s %s\n", context_names[pickup[0].context], pickup[0].active ? "active" : "waiting",
            context_names[pickup[1].context], pickup[1].active ? "active" : "waiting");
     matrix_print_status();
@@ -610,9 +650,9 @@ void pvs_init(void) {
     pvs_reload_storage();
     update_leds();
     pvs_print_status();
-    printf("A voice; B sample; C chromatic; D presets / hold+phrase key selects bank\n"
+    printf("A voice; B sample; C chromatic; D bank browser / hold+phrase key presets\n"
            "Hold B/C/A + phrase: release stores sample/pitch/voice lock; hold2s clears\n"
-           "Hold D + B clears bank locks. Presets: tap loads, hold2s stores.\n"
+           "Hold D + phrase: release loads preset; hold2s stores. Hold D + B clears bank locks.\n"
            "A+D: USB edit; B+C or serial bootsel: firmware update. Repress playing phrase to restart.\n");
 }
 
@@ -646,7 +686,8 @@ void pvs_task(void) {
             deferred_count = deferred_read = 0;
             reset_lock_combo();
             preset_button = -1;
-            preset_mode = false;
+            preset_stored = false;
+            bank_mode = false;
             memset(modifier_down, 0, sizeof modifier_down);
             memset(modifier_used, 0, sizeof modifier_used);
             modifier_used[0] = modifier_used[3] = true;
@@ -682,20 +723,40 @@ void pvs_task(void) {
     if (modifier_down[3] && (state.pressed & (1u << 13))) {
         modifier_used[1] = modifier_used[3] = true;
         reset_lock_combo();
+        preset_button = -1;
+        preset_stored = false;
         memset(locks, 0, sizeof locks);
         ++phrase_revision;
         if (!storage_save_locks(bank, locks)) printf("Unable to save cleared locks\n");
         printf("ALL PARAMETER LOCKS CLEARED: bank%u\n", bank);
     }
-    if (modifier_down[3]) {
+    if (modifier_down[3] && preset_button < 0) {
         for (unsigned button = 0; button < 12; ++button) {
             if (state.pressed & (1u << button)) {
                 modifier_used[3] = true;
-                load_bank(button + 1u, true);
+                preset_button = (int)button;
+                preset_started = now;
+                preset_stored = false;
+                printf("PRESET key %c: release loads; hold2s stores\n", keypad_label(button));
+                break;
             }
         }
     }
-    if (!modifier_down[3] && lock_button < 0) {
+    if (preset_button >= 0) {
+        uint16_t bit = (uint16_t)(1u << preset_button);
+        uint32_t elapsed = now - preset_started;
+        /* Release duration also handles a hold fully captured during speech. */
+        if (!preset_stored && elapsed >= PVS_PRESET_HOLD_MS && ((state.down | state.released) & bit)) {
+            store_preset((unsigned)preset_button + 1u);
+            preset_stored = true;
+        }
+        if (state.released & bit) {
+            if (!preset_stored) recall_preset((unsigned)preset_button + 1u, true, true);
+            preset_button = -1;
+            preset_stored = false;
+        }
+    }
+    if (!modifier_down[3] && lock_button < 0 && preset_button < 0) {
         for (unsigned button = 0; button < 12; ++button) {
             if (!(state.pressed & (1u << button))) continue;
             int modifier = modifier_down[1] ? 1 : modifier_down[2] ? 2 : modifier_down[0] ? 0 : -1;
@@ -720,16 +781,20 @@ void pvs_task(void) {
         }
     }
     /* A bare mode-button release selects one mode, or returns its active
-     * mode to Normal. Used bank/lock/edit chords never select a mode. */
-    bool *modes[] = {&voice_mode, &sample_mode, &pitch_mode, &preset_mode};
-    const char *names[] = {"VOICE", "SAMPLE", "PITCH", "PRESET"};
+     * mode to Normal. Used preset/lock/edit chords never select a mode. */
+    bool *modes[] = {&voice_mode, &sample_mode, &pitch_mode, &bank_mode};
+    const char *names[] = {"VOICE", "SAMPLE", "PITCH", "BANK"};
     bool changed_mode = false;
     for (unsigned i = 0; i < 4; ++i) {
         if (!(state.released & (1u << (12u + i))) || modifier_used[i]) continue;
         bool enable = !*modes[i];
-        sample_mode = preset_mode = pitch_mode = voice_mode = false;
+        sample_mode = bank_mode = pitch_mode = voice_mode = false;
         *modes[i] = enable;
-        preset_button = -1;
+        if (bank_mode) {
+            bank_scroll_row = 0;
+            bank_scroll_col = 0;
+            notice_active = false;
+        }
         printf("%s MODE %s\n", names[i], enable ? "ON" : "OFF");
         changed_mode = true;
     }
@@ -737,39 +802,22 @@ void pvs_task(void) {
         update_contexts(true);
         update_leds();
     }
-    /* Clear released modifier latches even in preset mode. The Python loop
-     * skips these releases there and can otherwise leave a modifier stuck. */
+    /* Clear released modifier latches even in bank mode so a modifier cannot stick. */
     for (unsigned i = 0; i < 4; ++i)
         if (state.released & (1u << (12u + i))) modifier_down[i] = false;
-    if (preset_mode) {
-        if (preset_button < 0) {
+    bool modifier = lock_button >= 0 || preset_button >= 0;
+    for (unsigned i = 0; i < 4; ++i) modifier |= modifier_down[i];
+    if (bank_mode) {
+        if (!modifier) {
             for (unsigned button = 0; button < 12; ++button) {
                 if (state.pressed & (1u << button)) {
-                    preset_button = (int)button;
-                    preset_started = now;
+                    load_bank(button + 1u, true);
                     break;
                 }
             }
         }
-        if (preset_button >= 0) {
-            uint16_t bit = (uint16_t)(1u << preset_button);
-            uint32_t elapsed = now - preset_started;
-            if (elapsed >= PVS_PRESET_HOLD_MS && ((state.down | state.released) & bit)) {
-                store_preset((unsigned)preset_button + 1u);
-                preset_mode = false;
-                preset_button = -1;
-                update_leds();
-            } else if (state.released & bit) {
-                recall_preset((unsigned)preset_button + 1u, true, true);
-                preset_mode = false;
-                preset_button = -1;
-                update_leds();
-            }
-        }
         return;
     }
-    bool modifier = lock_button >= 0;
-    for (unsigned i = 0; i < 4; ++i) modifier |= modifier_down[i];
     if (!modifier) {
         for (unsigned button = 0; button < 12; ++button)
             if (state.pressed & (1u << button)) speak_phrase(button, false);

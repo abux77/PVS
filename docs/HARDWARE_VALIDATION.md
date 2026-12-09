@@ -64,16 +64,20 @@ PIO FIFO buffering; hardware testing must confirm continuity at 88200 Hz.
    columns must remain high impedance.
 3. For Pico 2, reproduce the reference hardware's external 10 kΩ pull-ups from
    GP10–GP13 to 3V3. Verify the electrical behavior on the actual board revision.
-4. Verify LED pair 3/4 green in preset mode and exclusive mode indicators.
+4. Verify LED pair 3/4 green in bank mode and exclusive mode indicators.
 
 ## Banks, presets and locks
 
-1. Hold D with each keys 1–9, *, 0, # to load the corresponding bank; releasing D must
-   not enter preset mode. Power cycle and check bank persistence.
-2. Tap D, short press a phrase button: recall its preset, hear “Preset loaded,”
-   leave preset mode and wait for pot movement. Power cycle to verify recall.
-3. Tap D, hold a phrase button for at least two seconds: store its preset,
-   hear “Preset stored,” and leave preset mode. Recall and inspect all six
+1. Tap D to enter Bank Mode (OLED shows compact phrase list for the current bank).
+   Press each key 1–9, *, 0, # to load banks 1–12 while staying in Bank Mode;
+   scroll vertically with pot 2 and pan long phrases with pot 1; tap D again to
+   return to Normal. Power cycle and check bank persistence.
+2. Hold D + short press a phrase button: recall its preset, hear “Preset loaded,”
+   wait for pot movement, and release D without toggling Bank Mode. Power cycle
+   to verify recall.
+3. Hold D + hold a phrase button for at least two seconds: store its preset,
+   hear “Preset stored,” and release without recalling or toggling Bank Mode.
+   Recall and inspect all six
    stored values.
 4. Hold B/C/A with a phrase button, then release that phrase button to
    store sample/pitch/voice locks respectively. Hold the phrase for two seconds
@@ -159,7 +163,7 @@ and confirm buttons/audio still respond during the splash.
 4. Send channel-1 notes 36–47 and check the twelve bank keys in order. Verify
    phonetic phrases, new-note interruption and same-note retriggering. Note Off,
    velocity-zero Note On and notes outside the mapping must not trigger speech.
-5. Check notes trigger bank phrases in Chromatic and Preset modes, without
+5. Check notes trigger bank phrases in Chromatic and Bank modes, without
    changing presets/banks. Phrase locks retain priority during playback, while
    MIDI updates the base values. Try CCs during speech and a dense note/CC burst;
    listen for audio faults and check physical BOOTSEL/edit chords still work.

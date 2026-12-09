@@ -4,7 +4,9 @@
  * by two 2 ms I2C timeouts. Missing/faulty displays disable themselves. */
 #include "oled.h"
 #include "oled_font.h"
+#include "oled_small_font.h"
 #include "oled_logo.h"
+#include "keypad.h"
 #include "pvs_config.h"
 #include "pico/stdlib.h"
 #include "oled_i2c.h"
@@ -70,6 +72,84 @@ void oled_notice(const char *top, const char *middle) {
 }
 void oled_show(const char *mode, const char *pot1, const char *pot2) {
     oled_message(mode,pot2,pot1);
+}
+static void set_pixel(unsigned x, unsigned y, bool on) {
+    if (x >= 128u || y >= 64u) return;
+    uint8_t mask = (uint8_t)(1u << (y & 7u));
+    if (on) frame[(y >> 3u) * 128u + x] |= mask;
+    else frame[(y >> 3u) * 128u + x] &= (uint8_t)~mask;
+}
+static void draw_small_char(unsigned x, unsigned y, unsigned char ch, bool on) {
+    if (ch < 32u || ch > 126u) ch = '?';
+    const uint8_t *cols = oled_small_font[ch - 32u];
+    for (unsigned col = 0; col < 5u; ++col) {
+        uint8_t bits = cols[col];
+        for (unsigned row = 0; row < 7u; ++row)
+            if (bits & (1u << row)) set_pixel(x + col, y + row, on);
+    }
+}
+static void draw_small_text(unsigned x, unsigned y, const char *text, unsigned max_chars, bool on) {
+    if (!text) return;
+    for (unsigned i = 0; i < max_chars && text[i]; ++i)
+        draw_small_char(x + i * 6u, y, (unsigned char)text[i], on);
+}
+void oled_bank_list(unsigned bank, const char *const lines[12], unsigned count,
+                    unsigned scroll_row, unsigned scroll_col) {
+    if (splash_active) return;
+    const unsigned max_scroll = 12u - OLED_BANK_VISIBLE_ROWS;
+    if (scroll_row > max_scroll) scroll_row = max_scroll;
+    if (count > 12u) count = 12u;
+    inverted = false;
+    memset(frame, 0, sizeof frame);
+    /* Inverted 9px top header bar (y=0..8) with 1px padding around 5x7 text. */
+    for (unsigned x = 0; x < 128u; ++x)
+        for (unsigned y = 0; y < 9u; ++y) set_pixel(x, y, true);
+    char header[16];
+    snprintf(header, sizeof header, "BANK %02u", bank);
+    draw_small_text(2u, 1u, header, 10u, false);
+    if (scroll_col > 0u) {
+        snprintf(header, sizeof header, "+%u", scroll_col > 999u ? 999u : scroll_col);
+        draw_small_text(52u, 1u, header, 4u, false);
+    }
+    snprintf(header, sizeof header, "%u-%u/12", scroll_row + 1u, scroll_row + OLED_BANK_VISIBLE_ROWS);
+    unsigned right_len = (unsigned)strlen(header);
+    unsigned right_x = right_len * 6u < 126u ? 126u - right_len * 6u : 0u;
+    draw_small_text(right_x, 1u, header, right_len, false);
+    /* Six phrase rows (9px pitch: 7px glyph + 2px spacing) from y=10..63. */
+    for (unsigned r = 0; r < OLED_BANK_VISIBLE_ROWS; ++r) {
+        unsigned key = scroll_row + r;
+        unsigned y = 10u + r * 9u;
+        draw_small_char(1u, y, (unsigned char)keypad_label(key), true);
+        draw_small_char(6u, y, ':', true);
+        const char *text = (lines && key < count && lines[key] && lines[key][0]) ? lines[key] : NULL;
+        if (!text) {
+            draw_small_text(11u, y, "---", 3u, true);
+            continue;
+        }
+        unsigned len = 0u;
+        while (len < PVS_MAX_PHRASE && text[len]) ++len;
+        unsigned offset = 0u;
+        if (len > OLED_BANK_VISIBLE_COLS) {
+            unsigned max_off = len - OLED_BANK_VISIBLE_COLS;
+            offset = scroll_col < max_off ? scroll_col : max_off;
+        }
+        draw_small_text(11u, y, text + offset, OLED_BANK_VISIBLE_COLS, true);
+        if (offset + OLED_BANK_VISIBLE_COLS < len) {
+            /* Subtle 3x5 right continuation chevron at x=120..122. */
+            set_pixel(120u, y + 1u, true);
+            set_pixel(121u, y + 2u, true);
+            set_pixel(122u, y + 3u, true);
+            set_pixel(121u, y + 4u, true);
+            set_pixel(120u, y + 5u, true);
+        }
+    }
+    /* Right-edge vertical scrollbar (x=125..127, y=10..63). */
+    const unsigned track_top = 10u, track_h = 54u, thumb_h = 27u;
+    for (unsigned y = track_top; y < track_top + track_h; y += 2u)
+        set_pixel(126u, y, true);
+    unsigned thumb_y = track_top + (scroll_row * (track_h - thumb_h)) / max_scroll;
+    for (unsigned y = thumb_y; y < thumb_y + thumb_h; ++y)
+        for (unsigned x = 125u; x <= 127u; ++x) set_pixel(x, y, true);
 }
 static bool write_bytes(const uint8_t *data, size_t size) {
     last_result = oled_i2c_write(address, data, size, 2000);

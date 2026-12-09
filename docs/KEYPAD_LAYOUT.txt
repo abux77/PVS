@@ -19,7 +19,7 @@ are already reordered. Serial playback messages use the exact label, e.g.:
 7: SAYBEHR NEHTIHKS KOHRPOHREYTIYAXN (locks:0)
 
 B = Sample rate / bit depth
-D = Preset mode; hold with a phrase key to select its bank
+D = Bank mode (compact OLED phrase list, pot 2 scrolls, pot 1 pans); hold with a phrase key to recall (tap) or store (hold 2s) presets
 C = Chromatic mode
 A = Voice mouth / throat
 A+D = USB editing; release both, edit/save, then eject to resume.
@@ -39,8 +39,9 @@ comment. Presets use the same key labels but omit the flags column.
 The numeric aliases 10,11,12 still load as *,0,#; saves use printed labels.
 
 Banks keep filenames phrases_1.txt through phrases_12.txt, with matching
-locks_N.txt. Hold D+1 through D+9 for banks 1-9; D+*, D+0, D+# select 10-12.
-Preset keys use 1-9,*,0,# directly. Chromatic notes C through B follow that
+locks_N.txt. Tap D to enter Bank mode and press 1-9 for banks 1-9 or *,0,# for
+10-12 (tap D again to exit). Hold D + 1-9,*,0,# to recall (tap) or store (hold
+2s) presets. Chromatic notes C through B follow that
 same key order. startup_state.txt keeps numeric bank/preset indexes; preset
 10/11/12 means */0/# and preset 0 means no recalled startup preset.
 
