@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=PVS Hardware Test
+Name[da]=PVS-hardwaretest
+Comment=Verify PVS hardware and flash firmware (.uf2)
+Comment[da]=Test PVS-hardware og flash firmware (.uf2)
+Exec=pvstest
+Icon=pvstest
+Terminal=false
+Categories=Utility;Audio;HardwareSettings;
+StartupWMClass=pvstest

@@ -11,6 +11,7 @@ a successful build or host test does not establish hardware parity.
 
 - **[PVS Web App](https://abux77.github.io/PVS/)** — browser-based PVS companion app.
 - **[Interactive PVS User Guide](https://abux77.github.io/PVS/pvs-user-guide/)** — illustrated v0.4 documentation with clickable keypad controls.
+- **[PVS Hardware Test (`pvstest/`)](pvstest/README.md)** — desktop Qt Quick hardware test and `.uf2` firmware flashing utility (pushbuttons, potentiometers, OLED mirror, USB MIDI, and one-key BOOTSEL flashing).
 
 ## Build and flash
 
