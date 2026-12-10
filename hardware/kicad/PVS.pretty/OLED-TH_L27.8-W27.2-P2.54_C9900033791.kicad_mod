@@ -1,0 +1,587 @@
+(footprint "OLED-TH_L27.8-W27.2-P2.54_C9900033791"
+	(version 20260206)
+	(generator "pcbnew")
+	(generator_version "10.0")
+	(layer "F.Cu")
+	(property "Reference" "REF**"
+		(at 0 -2.9484 0)
+		(layer "F.SilkS")
+		(uuid "b389e4dd-cfb4-4ea8-902e-ffb18d6a7148")
+		(effects
+			(font
+				(size 0.9144 0.9144)
+				(thickness 0.1524)
+			)
+			(justify left top)
+		)
+	)
+	(property "Value" "OLED-TH_L27.8-W27.2-P2.54_C9900033791"
+		(at 0 -4.7264 0)
+		(layer "F.SilkS")
+		(uuid "179fa765-455d-4ac6-a967-862ba80d4cd5")
+		(effects
+			(font
+				(size 0.9144 0.9144)
+				(thickness 0.1524)
+			)
+			(justify left top)
+		)
+	)
+	(property "Datasheet" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "46e9e9b2-3bca-486d-9336-ca001fa7864e")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+	)
+	(property "Description" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "598b0bee-e4f2-483b-a763-5bf4db26d1a6")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+	)
+	(property "JLC_3DModel" "c6b423183c2f4cf5a163f75f8ad52fae"
+		(at 0 0 0)
+		(layer "Cmts.User")
+		(hide yes)
+		(uuid "9e2c23ff-2a47-4069-b66a-296573b3fc56")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "JLC_3D_Size" "27.2 27.8"
+		(at 0 0 0)
+		(layer "Cmts.User")
+		(hide yes)
+		(uuid "f71ee147-eb6f-4a65-9c7e-a4423f58569b")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(duplicate_pad_numbers_are_jumpers no)
+	(fp_line
+		(start -13.5992 -1.4396)
+		(end 13.5992 -1.4396)
+		(stroke
+			(width 0.254)
+			(type default)
+		)
+		(layer "F.SilkS")
+		(uuid "61001278-bf57-4a60-bd9c-3e98d9acb4bf")
+	)
+	(fp_line
+		(start -13.5992 26.3607)
+		(end -13.5992 -1.4396)
+		(stroke
+			(width 0.254)
+			(type default)
+		)
+		(layer "F.SilkS")
+		(uuid "5d125773-626f-4021-9424-1910b74650f0")
+	)
+	(fp_line
+		(start -6.35 22.6091)
+		(end -6.35 26.3607)
+		(stroke
+			(width 0.254)
+			(type default)
+		)
+		(layer "F.SilkS")
+		(uuid "8cb63062-0b32-4262-bace-e9c4dfc1ddfc")
+	)
+	(fp_line
+		(start -6.35 26.3607)
+		(end -13.5992 26.3607)
+		(stroke
+			(width 0.254)
+			(type default)
+		)
+		(layer "F.SilkS")
+		(uuid "d31684d4-4073-4b75-a758-686230d860c2")
+	)
+	(fp_line
+		(start 6.4999 22.6091)
+		(end -6.35 22.6091)
+		(stroke
+			(width 0.254)
+			(type default)
+		)
+		(layer "F.SilkS")
+		(uuid "b55acba6-731b-465e-afce-d3efe86d1cc7")
+	)
+	(fp_line
+		(start 6.4999 26.3607)
+		(end 6.4999 22.6091)
+		(stroke
+			(width 0.254)
+			(type default)
+		)
+		(layer "F.SilkS")
+		(uuid "8478930e-7d99-4691-8af0-0d8f90b3d407")
+	)
+	(fp_line
+		(start 13.5992 -1.4396)
+		(end 13.5992 26.3607)
+		(stroke
+			(width 0.254)
+			(type default)
+		)
+		(layer "F.SilkS")
+		(uuid "c389c6f8-81b0-4f4e-b85e-7775fa526a6e")
+	)
+	(fp_line
+		(start 13.5992 26.3607)
+		(end 6.4999 26.3607)
+		(stroke
+			(width 0.254)
+			(type default)
+		)
+		(layer "F.SilkS")
+		(uuid "15e4562a-8abe-47c0-bbc8-4c334626d169")
+	)
+	(fp_rect
+		(start -13.1499 -1.1499)
+		(end 13.15 25.8599)
+		(stroke
+			(width 0.05)
+			(type default)
+		)
+		(fill no)
+		(layer "F.CrtYd")
+		(uuid "9be29b1b-91ca-4115-92a6-3d804620d9c9")
+	)
+	(fp_circle
+		(center -13.5991 25.6007)
+		(end -13.5691 25.6007)
+		(stroke
+			(width 0.06)
+			(type default)
+		)
+		(fill no)
+		(layer "User.5")
+		(uuid "1ff0582e-d449-46dd-be45-6d1f0295ad56")
+	)
+	(fp_text user "${REFERENCE}"
+		(at 0 0 0)
+		(layer "F.Fab")
+		(uuid "359fe287-010b-467b-877c-d424936d7dca")
+		(effects
+			(font
+				(size 0.5 0.5)
+				(thickness 0.1)
+			)
+		)
+	)
+	(pad "" np_thru_hole circle
+		(at -11.6499 0.5601)
+		(size 2.5 2.5)
+		(drill 2.5)
+		(layers "*.Cu" "*.Mask")
+		(uuid "b75299e8-9ea6-445d-a52e-c4560a157990")
+	)
+	(pad "" np_thru_hole circle
+		(at -11.6499 24.3599)
+		(size 2.5 2.5)
+		(drill 2.5)
+		(layers "*.Cu" "*.Mask")
+		(uuid "765b47fd-8cea-4077-a3e0-2039e0546de3")
+	)
+	(pad "" np_thru_hole circle
+		(at 11.65 0.5601)
+		(size 2.5 2.5)
+		(drill 2.5)
+		(layers "*.Cu" "*.Mask")
+		(uuid "45b7609e-657e-4894-9016-e1eb0d0174fe")
+	)
+	(pad "" np_thru_hole circle
+		(at 11.65 24.3599)
+		(size 2.5 2.5)
+		(drill 2.5)
+		(layers "*.Cu" "*.Mask")
+		(uuid "286eb539-a182-45f4-b0d6-bd462e6c5ec5")
+	)
+	(pad "1" thru_hole oval
+		(at -3.81 0.0001)
+		(size 1.8 1.8)
+		(drill 1.05)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(solder_mask_margin 0.05)
+		(solder_paste_margin 0)
+		(thermal_bridge_angle 0)
+		(uuid "3a2d0eaa-4fdc-4c49-98e4-b14878507bdb")
+	)
+	(pad "2" thru_hole oval
+		(at -1.27 0.0001)
+		(size 1.8 1.8)
+		(drill 1.05)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(solder_mask_margin 0.05)
+		(solder_paste_margin 0)
+		(thermal_bridge_angle 0)
+		(uuid "4096bef2-f1db-463a-9321-9dd42fb99200")
+	)
+	(pad "3" thru_hole oval
+		(at 1.27 0.0001)
+		(size 1.8 1.8)
+		(drill 1.05)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(solder_mask_margin 0.05)
+		(solder_paste_margin 0)
+		(thermal_bridge_angle 0)
+		(uuid "976cec73-6659-4d50-8e5e-e8333e84fb1b")
+	)
+	(pad "4" thru_hole oval
+		(at 3.81 0.0001)
+		(size 1.8 1.8)
+		(drill 1.05)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(solder_mask_margin 0.05)
+		(solder_paste_margin 0)
+		(thermal_bridge_angle 0)
+		(uuid "0f15e026-b617-403e-bf11-f9e1179aafe5")
+	)
+	(zone
+		(layer "Dwgs.User")
+		(uuid "f965c968-e0b1-429d-b3e8-b7026b97a889")
+		(hatch edge 0.5)
+		(priority 100)
+		(connect_pads yes
+			(clearance 0)
+		)
+		(min_thickness 0)
+		(fill yes
+			(thermal_gap 0.5)
+			(thermal_bridge_width 0.5)
+			(island_removal_mode 0)
+		)
+		(polygon
+			(pts
+				(arc
+					(start 13.6 -1.567)
+					(mid 13.727 -1.44)
+					(end 13.6 -1.313)
+				)
+				(arc
+					(start -13.6 -1.313)
+					(mid -13.727 -1.44)
+					(end -13.6 -1.567)
+				)
+			)
+		)
+		(filled_polygon
+			(layer "Dwgs.User")
+			(island yes)
+			(pts
+				(arc
+					(start 13.6 -1.567)
+					(mid 13.727 -1.44)
+					(end 13.6 -1.313)
+				)
+				(arc
+					(start -13.6 -1.313)
+					(mid -13.727 -1.44)
+					(end -13.6 -1.567)
+				)
+			)
+		)
+	)
+	(zone
+		(layer "Dwgs.User")
+		(uuid "286c2d1d-4d5a-4c4b-a494-509e62df09fa")
+		(hatch edge 0.5)
+		(priority 100)
+		(connect_pads yes
+			(clearance 0)
+		)
+		(min_thickness 0)
+		(fill yes
+			(thermal_gap 0.5)
+			(thermal_bridge_width 0.5)
+			(island_removal_mode 0)
+		)
+		(polygon
+			(pts
+				(arc
+					(start 6.5 26.4869)
+					(mid 6.410197 26.449703)
+					(end 6.373 26.3599)
+				)
+				(xy 6.373 22.7369) (xy -6.223 22.7369)
+				(arc
+					(start -6.223 26.3599)
+					(mid -6.260197 26.449703)
+					(end -6.35 26.4869)
+				)
+				(arc
+					(start -13.6 26.4869)
+					(mid -13.689803 26.449703)
+					(end -13.727 26.3599)
+				)
+				(arc
+					(start -13.727 -1.44)
+					(mid -13.689803 -1.529803)
+					(end -13.6 -1.567)
+				)
+				(arc
+					(start -13.6 -1.567)
+					(mid -13.510197 -1.529803)
+					(end -13.473 -1.44)
+				)
+				(xy -13.473 26.2329) (xy -6.477 26.2329)
+				(arc
+					(start -6.477 22.6099)
+					(mid -6.439803 22.520097)
+					(end -6.35 22.4829)
+				)
+				(arc
+					(start 6.5 22.4829)
+					(mid 6.589803 22.520097)
+					(end 6.627 22.6099)
+				)
+				(xy 6.627 26.2329) (xy 13.473 26.2329)
+				(arc
+					(start 13.473 -1.44)
+					(mid 13.510197 -1.529803)
+					(end 13.6 -1.567)
+				)
+				(arc
+					(start 13.6 -1.567)
+					(mid 13.689803 -1.529803)
+					(end 13.727 -1.44)
+				)
+				(arc
+					(start 13.727 26.3599)
+					(mid 13.689803 26.449703)
+					(end 13.6 26.4869)
+				)
+			)
+		)
+		(filled_polygon
+			(layer "Dwgs.User")
+			(island yes)
+			(pts
+				(arc
+					(start 6.5 26.4869)
+					(mid 6.410197 26.449703)
+					(end 6.373 26.3599)
+				)
+				(xy 6.373 22.7369) (xy -6.223 22.7369)
+				(arc
+					(start -6.223 26.3599)
+					(mid -6.260197 26.449703)
+					(end -6.35 26.4869)
+				)
+				(arc
+					(start -13.6 26.4869)
+					(mid -13.689803 26.449703)
+					(end -13.727 26.3599)
+				)
+				(arc
+					(start -13.727 -1.44)
+					(mid -13.689803 -1.529803)
+					(end -13.6 -1.567)
+				)
+				(arc
+					(start -13.6 -1.567)
+					(mid -13.510197 -1.529803)
+					(end -13.473 -1.44)
+				)
+				(xy -13.473 26.2329) (xy -6.477 26.2329)
+				(arc
+					(start -6.477 22.6099)
+					(mid -6.439803 22.520097)
+					(end -6.35 22.4829)
+				)
+				(arc
+					(start 6.5 22.4829)
+					(mid 6.589803 22.520097)
+					(end 6.627 22.6099)
+				)
+				(xy 6.627 26.2329) (xy 13.473 26.2329)
+				(arc
+					(start 13.473 -1.44)
+					(mid 13.510197 -1.529803)
+					(end 13.6 -1.567)
+				)
+				(arc
+					(start 13.6 -1.567)
+					(mid 13.689803 -1.529803)
+					(end 13.727 -1.44)
+				)
+				(arc
+					(start 13.727 26.3599)
+					(mid 13.689803 26.449703)
+					(end 13.6 26.4869)
+				)
+			)
+		)
+	)
+	(zone
+		(layer "User.3")
+		(uuid "bd39da54-495a-409c-81e7-46bebdcb2a19")
+		(hatch edge 0.5)
+		(priority 100)
+		(connect_pads yes
+			(clearance 0)
+		)
+		(min_thickness 0)
+		(fill yes
+			(thermal_gap 0.5)
+			(thermal_bridge_width 0.5)
+			(island_removal_mode 0)
+		)
+		(polygon
+			(pts
+				(xy -13.5992 26.3607) (xy -6.35 26.3607) (xy -6.35 22.6091) (xy 6.4999 22.6091) (xy 6.4999 26.3607)
+				(xy 13.5992 26.3607) (xy 13.5992 -1.4396) (xy -13.5992 -1.4396)
+			)
+		)
+		(filled_polygon
+			(layer "User.3")
+			(island yes)
+			(pts
+				(xy -13.5992 26.3607) (xy -6.35 26.3607) (xy -6.35 22.6091) (xy 6.4999 22.6091) (xy 6.4999 26.3607)
+				(xy 13.5992 26.3607) (xy 13.5992 -1.4396) (xy -13.5992 -1.4396)
+			)
+		)
+	)
+	(zone
+		(layer "User.4")
+		(uuid "647d154d-4e9a-4731-b101-40003bf9d57a")
+		(hatch edge 0.5)
+		(priority 100)
+		(connect_pads yes
+			(clearance 0)
+		)
+		(min_thickness 0)
+		(fill yes
+			(thermal_gap 0.5)
+			(thermal_bridge_width 0.5)
+			(island_removal_mode 0)
+		)
+		(polygon
+			(pts
+				(xy -4.13 -0.32) (xy -3.49 -0.32) (xy -3.49 0.32) (xy -4.13 0.32)
+			)
+		)
+		(filled_polygon
+			(layer "User.4")
+			(island yes)
+			(pts
+				(xy -4.13 -0.32) (xy -3.49 -0.32) (xy -3.49 0.32) (xy -4.13 0.32)
+			)
+		)
+	)
+	(zone
+		(layer "User.4")
+		(uuid "717d0210-76e5-414a-93fc-aa8009cb19b7")
+		(hatch edge 0.5)
+		(priority 100)
+		(connect_pads yes
+			(clearance 0)
+		)
+		(min_thickness 0)
+		(fill yes
+			(thermal_gap 0.5)
+			(thermal_bridge_width 0.5)
+			(island_removal_mode 0)
+		)
+		(polygon
+			(pts
+				(xy -1.59 -0.32) (xy -0.95 -0.32) (xy -0.95 0.32) (xy -1.59 0.32)
+			)
+		)
+		(filled_polygon
+			(layer "User.4")
+			(island yes)
+			(pts
+				(xy -1.59 -0.32) (xy -0.95 -0.32) (xy -0.95 0.32) (xy -1.59 0.32)
+			)
+		)
+	)
+	(zone
+		(layer "User.4")
+		(uuid "625bef54-5129-4b1c-85f6-d0a68e2f3a21")
+		(hatch edge 0.5)
+		(priority 100)
+		(connect_pads yes
+			(clearance 0)
+		)
+		(min_thickness 0)
+		(fill yes
+			(thermal_gap 0.5)
+			(thermal_bridge_width 0.5)
+			(island_removal_mode 0)
+		)
+		(polygon
+			(pts
+				(xy 0.95 -0.32) (xy 1.59 -0.32) (xy 1.59 0.32) (xy 0.95 0.32)
+			)
+		)
+		(filled_polygon
+			(layer "User.4")
+			(island yes)
+			(pts
+				(xy 0.95 -0.32) (xy 1.59 -0.32) (xy 1.59 0.32) (xy 0.95 0.32)
+			)
+		)
+	)
+	(zone
+		(layer "User.4")
+		(uuid "0f14aa52-9e7c-4967-8ef5-31d5b935652a")
+		(hatch edge 0.5)
+		(priority 100)
+		(connect_pads yes
+			(clearance 0)
+		)
+		(min_thickness 0)
+		(fill yes
+			(thermal_gap 0.5)
+			(thermal_bridge_width 0.5)
+			(island_removal_mode 0)
+		)
+		(polygon
+			(pts
+				(xy 3.49 -0.32) (xy 4.13 -0.32) (xy 4.13 0.32) (xy 3.49 0.32)
+			)
+		)
+		(filled_polygon
+			(layer "User.4")
+			(island yes)
+			(pts
+				(xy 3.49 -0.32) (xy 4.13 -0.32) (xy 4.13 0.32) (xy 3.49 0.32)
+			)
+		)
+	)
+	(embedded_fonts no)
+	(model "${KIPRJMOD}/3dmodels/OLED-TH_L27.8-W27.2-P2.54_C9900033791.step"
+		(offset
+			(xyz 0 -12.66 0)
+		)
+		(scale
+			(xyz 1 1 1)
+		)
+		(rotate
+			(xyz 0 0 0)
+		)
+	)
+)

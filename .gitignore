@@ -16,3 +16,8 @@ __pycache__/
 .env
 .env.*
 !.env.example
+
+# CAD / KiCad local history and backup files
+*.FCBak
+*.kicad_prl
+hardware/kicad/.history/

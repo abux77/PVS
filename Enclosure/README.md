@@ -58,3 +58,39 @@ slot as a simplified shape.
 The body and lid export as closed meshes. Physical fit remains
 unverified, including OLED viewing depth, keypad connector passage,
 the jack body, and USB cable-plug clearance.
+
+## Mechanical 4×4 keypad variant
+
+![PVS mechanical 4×4 keypad enclosure assembly](PVS-enclosure-mechanical-assembly.png)
+
+A separate enclosure variant fits the rear-mounted hard-plastic 4×4 matrix
+keypad (SZHJW / Adafruit 3844, caliper-verified `65.0 × 64.0 × 3.0 mm` flange,
+`59.7 × 56.7 mm` raised bezel to `8.0 mm`, `10.1 mm` total keycap height,
+`50.0 × 5.0 mm` bottom PCB tab) while leaving the membrane-keypad files
+unchanged:
+
+- [PVS-Hammond-1590BB-mechanical-body.stl](PVS-Hammond-1590BB-mechanical-body.stl) —
+  ready-to-print Hammond 1590BB-based body (uses the same
+  [PVS-Hammond-1590BB-lid.stl](PVS-Hammond-1590BB-lid.stl) or a metal Hammond
+  1590BB lid)
+- [1590BB-mechanical.scad](1590BB-mechanical.scad) — editable straight-wall
+  OpenSCAD design (set `show_keypad = true` to preview
+  [Keypad-4x4-Plastic.stl](Keypad-4x4-Plastic.stl) seated inside)
+- [PVS-enclosure-mechanical-assembly.step](PVS-enclosure-mechanical-assembly.step) —
+  full colored STEP assembly including the mechanical keypad and `4× M2×8 mm`
+  mounting hardware
+- [Keypad-4x4-Plastic.step](Keypad-4x4-Plastic.step),
+  [Keypad-4x4-Plastic.stl](Keypad-4x4-Plastic.stl), and
+  [Keypad-4x4-Plastic.scad](Keypad-4x4-Plastic.scad) — standalone caliper-verified
+  3D model of the keypad
+
+The keypad mounts from inside the enclosure centered at `X = +20.0 mm, Y = 0.0 mm`
+with its flange seated flat against the inside face of the front panel. The
+rounded bezel cutout (`60.3 × 57.3 mm`, `R4.3 mm`, `+0.3 mm/side` FDM clearance)
+lets the bezel protrude `2.75 mm` (`2.20 mm` in the `2.8 mm`-floor OpenSCAD
+body) and the keycaps `4.85 mm` (`4.30 mm` in OpenSCAD), keeping the green PCB
+and 10-hole solder tab hidden inside the open cavity below the PVS PCB. Four
+`Ø2.3 mm` through-panel holes on `60.2 × 59.3 mm` centers accept `M2×8 mm`
+button-head/pan-head screws with M2 nuts on the back of the keypad flange
+(verified clear of the Raspberry Pi Pico, audio jack, OLED, PVS PCB, and
+corner posts).

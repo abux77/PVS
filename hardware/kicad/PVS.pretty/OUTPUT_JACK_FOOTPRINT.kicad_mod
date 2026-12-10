@@ -1,0 +1,165 @@
+(footprint "OUTPUT_JACK_FOOTPRINT"
+	(version 20260206)
+	(generator "pcbnew")
+	(generator_version "10.0")
+	(layer "F.Cu")
+	(property "Reference" "REF**"
+		(at 0.508 -2.5653 180)
+		(layer "F.SilkS")
+		(uuid "faf5422c-8df9-4dfb-8ec5-b966a1a3567e")
+		(effects
+			(font
+				(size 0.9144 0.9144)
+				(thickness 0.1524)
+			)
+			(justify right bottom)
+		)
+	)
+	(property "Value" "OUTPUT_JACK_FOOTPRINT"
+		(at 1.27 -6.7563 180)
+		(layer "F.SilkS")
+		(uuid "398bc6d5-dac8-4da1-a341-71a9b15c9e93")
+		(effects
+			(font
+				(size 0.9144 0.9144)
+				(thickness 0.1524)
+			)
+			(justify right bottom)
+		)
+	)
+	(property "Datasheet" ""
+		(at 0 0 180)
+		(layer "B.Fab")
+		(hide yes)
+		(uuid "047f5f18-f801-423e-8910-dbb72718b1eb")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify mirror)
+		)
+	)
+	(property "Description" ""
+		(at 0 0 180)
+		(layer "B.Fab")
+		(hide yes)
+		(uuid "88d9dd25-7833-4383-b993-ed060003d3f8")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify mirror)
+		)
+	)
+	(duplicate_pad_numbers_are_jumpers no)
+	(fp_line
+		(start -5.08 -3.81)
+		(end 7.62 -3.81)
+		(stroke
+			(width 0.254)
+			(type default)
+		)
+		(layer "F.SilkS")
+		(uuid "3e10c39b-72f2-4172-9361-0be31a46a666")
+	)
+	(fp_line
+		(start -5.08 1.27)
+		(end -5.08 -3.81)
+		(stroke
+			(width 0.254)
+			(type default)
+		)
+		(layer "F.SilkS")
+		(uuid "96d1c7b1-5c2f-404d-9c33-17d791bb40bb")
+	)
+	(fp_line
+		(start 7.62 -3.81)
+		(end 7.62 1.27)
+		(stroke
+			(width 0.254)
+			(type default)
+		)
+		(layer "F.SilkS")
+		(uuid "340de869-2725-4728-a29c-97ed6cc82a42")
+	)
+	(fp_line
+		(start 7.62 1.27)
+		(end -5.08 1.27)
+		(stroke
+			(width 0.254)
+			(type default)
+		)
+		(layer "F.SilkS")
+		(uuid "25f151b0-1ed7-4d37-a8e7-a96946c9469e")
+	)
+	(fp_rect
+		(start -1.012 -1.0119)
+		(end 3.552 1.0121)
+		(stroke
+			(width 0.05)
+			(type default)
+		)
+		(fill no)
+		(layer "B.CrtYd")
+		(uuid "09c16fff-6f98-4990-bb58-8258165c2d81")
+	)
+	(fp_text user "+    -"
+		(at -3.683 -0.7368 0)
+		(unlocked yes)
+		(layer "F.SilkS")
+		(uuid "00a772d1-8d05-4bfd-8189-a9deda2f1093")
+		(effects
+			(font
+				(size 1.6256 1.6256)
+				(thickness 0.2032)
+			)
+			(justify left top)
+		)
+	)
+	(fp_text user "${REFERENCE}"
+		(at 0 0 90)
+		(layer "B.Fab")
+		(uuid "9d7a9657-f9ca-4507-954d-9ac9b0f4d153")
+		(effects
+			(font
+				(size 0.5 0.5)
+				(thickness 0.1)
+			)
+			(justify mirror)
+		)
+	)
+	(pad "1" thru_hole oval
+		(at 0 0.0001 180)
+		(size 1.524 1.524)
+		(drill 0.9144)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(solder_mask_margin 0.0508)
+		(solder_paste_margin 0)
+		(thermal_bridge_angle 0)
+		(uuid "e44a1e04-f375-484f-8e2f-71245ec3198d")
+	)
+	(pad "2" thru_hole oval
+		(at 2.54 0.0001 180)
+		(size 1.524 1.524)
+		(drill 0.9144)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(solder_mask_margin 0.0508)
+		(solder_paste_margin 0)
+		(thermal_bridge_angle 0)
+		(uuid "458b57a3-2ef3-4861-b487-ebf08bebb274")
+	)
+	(embedded_fonts no)
+	(model "${KIPRJMOD}/3dmodels/Output_Jack_Header_1x02.step"
+		(offset
+			(xyz 0 0 0)
+		)
+		(scale
+			(xyz 1 1 1)
+		)
+		(rotate
+			(xyz 0 0 0)
+		)
+	)
+)

@@ -1,0 +1,4 @@
+(sym_lib_table
+  (version 7)
+  (lib (name "PVS")(type "KiCad")(uri "${KIPRJMOD}/PVS.kicad_sym")(options "")(descr "PVS symbols converted from EasyEDA"))
+)
