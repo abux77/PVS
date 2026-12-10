@@ -28,7 +28,7 @@ typedef struct {
  * returns to Normal. Modifier chords retain their separate semantics. */
 static bool sample_mode, pitch_mode, voice_mode, bank_mode;
 static bool modifier_down[4], modifier_used[4];
-static phrase_bank_t phrases, bank_scratch;
+static phrase_bank_t phrases;
 static unsigned bank = 1, last_preset;
 static unsigned bank_scroll_row, bank_scroll_col;
 static uint32_t phrase_revision;
@@ -44,7 +44,8 @@ static phrase_t last_phrase;
 static phrase_lock_t last_lock, active_lock;
 static bool have_last_phrase, phrase_active;
 static int last_button = -1;
-static float active_ratio = 1.0f;
+#define PITCH_RATIO_ONE (1u << 20)
+static uint32_t active_ratio_q20 = PITCH_RATIO_ONE;
 static int lock_button = -1, preset_button = -1;
 static uint8_t lock_group;
 static uint32_t lock_started, preset_started;
@@ -85,9 +86,10 @@ static bool edit_chord(matrix_state_t state) {
     return true;
 }
 
-static const float pitch_ratios[12] = {
-    1.000000f, 0.943874f, 0.890899f, 0.840896f, 0.793701f, 0.749154f,
-    0.707107f, 0.667420f, 0.629961f, 0.594604f, 0.561231f, 0.529732f
+/* Q20 fixed-point semitone ratios matching 2^(-n/12) without soft-float math. */
+static const uint32_t pitch_ratios_q20[12] = {
+    1048576u, 989724u, 934175u, 881743u, 832256u, 785545u,
+    741455u, 699841u, 660562u, 623487u, 588493u, 555464u
 };
 static const char *const pitch_names[12] = {
     "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"
@@ -122,15 +124,30 @@ static uint8_t bits_from_raw(uint16_t raw) {
 
 #define DISPLAY_NOTICE_US 3000000u
 static char notice_top[24], notice_middle[24];
-static uint32_t notice_started, notice_duration;
+static uint32_t notice_started, notice_duration, notice_id;
 static bool notice_active;
+typedef struct {
+    bool valid;
+    uint8_t kind; /* 0=params, 1=usb_edit, 2=notice, 3=bank */
+    const char *mode;
+    uint32_t param1;
+    uint32_t param2;
+    uint32_t revision;
+} display_cache_t;
+static display_cache_t display_cache;
 static void display_notice(const char *top, const char *middle) {
     snprintf(notice_top,sizeof notice_top,"%s",top);
     snprintf(notice_middle,sizeof notice_middle,"%s",middle);
     notice_started = time_us_32();
     notice_duration = !strcmp(middle,"LOADED") ? DISPLAY_NOTICE_US / 2u : DISPLAY_NOTICE_US;
     notice_active = true;
+    ++notice_id;
     oled_notice(notice_top,notice_middle);
+    if (!oled_splash_active()) {
+        display_cache = (display_cache_t){.valid = true, .kind = 2, .revision = notice_id};
+    } else {
+        display_cache.valid = false;
+    }
 }
 
 static unsigned bank_max_pan(void) {
@@ -154,35 +171,62 @@ static void display_task(void) {
     if ((uint32_t)(now - last_update) >= 50000u) {
         last_update = now;
         if (!sam_pvs_is_busy() && !storage_edit_active()) update_pots(false);
-        char first[24], second[24];
-        /* Display the controls the pots currently edit, rather than a
-         * phrase lock's temporary override. */
-        const char *mode = storage_edit_active() ? "USB EDIT" : bank_mode ? "BANK" :
-            sample_mode ? "SAMPLE" : pitch_mode ? "CHROMATIC" : voice_mode ? "VOICE" : "NORMAL";
-        if (storage_edit_active()) {
+        if (oled_splash_active()) {
+            display_cache.valid = false;
+        } else if (storage_edit_active()) {
             notice_active = false;
-            oled_message("USB EDIT","SAVE FILES","EJECT FILES");
+            if (!display_cache.valid || display_cache.kind != 1) {
+                oled_message("USB EDIT","SAVE FILES","EJECT FILES");
+                display_cache = (display_cache_t){.valid = true, .kind = 1};
+            }
         } else if (notice_active && (uint32_t)(now-notice_started) < notice_duration) {
-            oled_notice(notice_top,notice_middle);
+            if (!display_cache.valid || display_cache.kind != 2 || display_cache.revision != notice_id) {
+                oled_notice(notice_top,notice_middle);
+                display_cache = (display_cache_t){.valid = true, .kind = 2, .revision = notice_id};
+            }
         } else if (bank_mode) {
             notice_active = false;
-            const char *lines[12] = {0};
-            for (unsigned i = 0; i < phrases.count && i < 12u; ++i)
-                lines[i] = phrases.item[i].text;
-            oled_bank_list(bank, lines, phrases.count, bank_scroll_row, bank_scroll_col);
+            uint32_t rev = phrase_revision ^ (bank << 24u) ^ (phrases.count << 16u);
+            if (!display_cache.valid || display_cache.kind != 3 ||
+                display_cache.param1 != bank_scroll_row ||
+                display_cache.param2 != bank_scroll_col ||
+                display_cache.revision != rev) {
+                const char *lines[12] = {0};
+                for (unsigned i = 0; i < phrases.count && i < 12u; ++i)
+                    lines[i] = phrases.item[i].text;
+                oled_bank_list(bank, lines, phrases.count, bank_scroll_row, bank_scroll_col);
+                display_cache = (display_cache_t){
+                    .valid = true, .kind = 3,
+                    .param1 = bank_scroll_row, .param2 = bank_scroll_col, .revision = rev
+                };
+            }
         } else {
             notice_active = false;
-            if (sample_mode) {
-                snprintf(first,sizeof first,"%05lu HZ",(unsigned long)voice.sample_rate);
-                snprintf(second,sizeof second,"%u BIT",voice.bit_depth);
-            } else if (voice_mode) {
-                snprintf(first,sizeof first,"MOUTH %03u",voice.mouth);
-                snprintf(second,sizeof second,"THROAT %03u",voice.throat);
-            } else {
-                snprintf(first,sizeof first,"SPEED %03u",voice.speed);
-                snprintf(second,sizeof second,"PITCH %03u",voice.pitch);
+            /* Display the controls the pots currently edit, rather than a
+             * phrase lock's temporary override. */
+            const char *mode = sample_mode ? "SAMPLE" : pitch_mode ? "CHROMATIC" :
+                voice_mode ? "VOICE" : "NORMAL";
+            uint32_t p1 = sample_mode ? voice.sample_rate : voice_mode ? voice.mouth : voice.speed;
+            uint32_t p2 = sample_mode ? voice.bit_depth : voice_mode ? voice.throat : voice.pitch;
+            if (!display_cache.valid || display_cache.kind != 0 ||
+                display_cache.mode != mode || display_cache.param1 != p1 ||
+                display_cache.param2 != p2) {
+                char first[24], second[24];
+                if (sample_mode) {
+                    snprintf(first,sizeof first,"%05lu HZ",(unsigned long)voice.sample_rate);
+                    snprintf(second,sizeof second,"%u BIT",voice.bit_depth);
+                } else if (voice_mode) {
+                    snprintf(first,sizeof first,"MOUTH %03u",voice.mouth);
+                    snprintf(second,sizeof second,"THROAT %03u",voice.throat);
+                } else {
+                    snprintf(first,sizeof first,"SPEED %03u",voice.speed);
+                    snprintf(second,sizeof second,"PITCH %03u",voice.pitch);
+                }
+                oled_show(mode,first,second);
+                display_cache = (display_cache_t){
+                    .valid = true, .kind = 0, .mode = mode, .param1 = p1, .param2 = p2
+                };
             }
-            oled_show(mode,first,second);
         }
     }
     oled_task();
@@ -253,7 +297,8 @@ static void effective_voice(void) {
             effective.bit_depth = active_lock.voice.bit_depth;
         }
     }
-    unsigned pitch = (unsigned)((float)effective.pitch * active_ratio + 0.5f);
+    unsigned pitch = active_ratio_q20 == PITCH_RATIO_ONE ? effective.pitch :
+        (unsigned)(((uint32_t)effective.pitch * active_ratio_q20 + (PITCH_RATIO_ONE >> 1u)) >> 20u);
     if (pitch < 1u) pitch = 1u;
     if (pitch > 255u) pitch = 255u;
     effective.pitch = (uint8_t)pitch;
@@ -462,11 +507,10 @@ static void save_startup(void) {
 }
 
 static bool load_bank(unsigned selected, bool save) {
-    if (!storage_load_bank(selected, &bank_scratch)) {
+    if (!storage_load_bank(selected, &phrases)) {
         printf("Phrase bank %u load failed\n", selected);
         return false;
     }
-    phrases = bank_scratch;
     bank = selected;
     bank_scroll_row = 0;
     bank_scroll_col = 0;
@@ -560,7 +604,7 @@ static void speak_phrase(unsigned button, bool from_midi) {
                 printf("No previous phrase\n");
                 return;
             }
-            active_ratio = pitch_ratios[button];
+            active_ratio_q20 = pitch_ratios_q20[button];
             printf("Pitch mode %s: previous phrase %c\n", pitch_names[button], keypad_label((unsigned)last_button));
         } else {
             before_word(NULL);
@@ -572,7 +616,7 @@ static void speak_phrase(unsigned button, bool from_midi) {
             last_lock = locks[button];
             last_button = (int)button;
             have_last_phrase = true;
-            active_ratio = 1.0f;
+            active_ratio_q20 = PITCH_RATIO_ONE;
         }
         active_lock = last_lock;
         phrase_active = true;
@@ -582,7 +626,7 @@ static void speak_phrase(unsigned button, bool from_midi) {
         ok = last_phrase.kind == PHRASE_PHONETIC ? sam_pvs_say_phonetic(last_phrase.text) : sam_pvs_say(last_phrase.text);
         playing_button = -1;
         phrase_active = false;
-        active_ratio = 1.0f;
+        active_ratio_q20 = PITCH_RATIO_ONE;
         sam_pvs_set_voice(&voice);
         if (requested_button >= 0 && !button_edit && !boot_request) {
             button = (unsigned)requested_button;
@@ -646,6 +690,7 @@ void pvs_init(void) {
     sam_pvs_set_service_callback(speech_service, NULL);
     sam_pvs_set_word_callback(before_word, NULL);
     pvs_memory_init();
+    display_cache.valid = false;
     initialized = true;
     pvs_reload_storage();
     update_leds();

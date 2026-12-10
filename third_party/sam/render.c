@@ -55,7 +55,7 @@ extern int PVSOutputOkay(void);
 
 
 //timetable for more accurate c64 simulation
-int timetable[5][5] =
+static const unsigned char timetable[5][5] =
 {
     {162, 167, 167, 127, 128},
     {226, 60, 60, 0, 0},
@@ -961,29 +961,35 @@ pos48406:
 */
 void SetMouthThroat(unsigned char mouth, unsigned char throat)
 {
+    static int cached_mouth = -1;
+    static int cached_throat = -1;
+    if (cached_mouth == (int)mouth && cached_throat == (int)throat) return;
+    cached_mouth = (int)mouth;
+    cached_throat = (int)throat;
+
     unsigned char initialFrequency;
     unsigned char newFrequency = 0;
     //unsigned char mouth; //mem38880
     //unsigned char throat; //mem38881
 
     // mouth formants (F1) 5..29
-    unsigned char mouthFormants5_29[30] = {
+    static const unsigned char mouthFormants5_29[30] = {
         0, 0, 0, 0, 0, 10,
         14, 19, 24, 27, 23, 21, 16, 20, 14, 18, 14, 18, 18,
         16, 13, 15, 11, 18, 14, 11, 9, 6, 6, 6};
 
     // throat formants (F2) 5..29
-    unsigned char throatFormants5_29[30] = {
+    static const unsigned char throatFormants5_29[30] = {
     255, 255,
     255, 255, 255, 84, 73, 67, 63, 40, 44, 31, 37, 45, 73, 49,
     36, 30, 51, 37, 29, 69, 24, 50, 30, 24, 83, 46, 54, 86};
 
     // there must be no zeros in this 2 tables
     // formant 1 frequencies (mouth) 48..53
-    unsigned char mouthFormants48_53[6] = {19, 27, 21, 27, 18, 13};
+    static const unsigned char mouthFormants48_53[6] = {19, 27, 21, 27, 18, 13};
 
     // formant 2 frequencies (throat) 48..53
-    unsigned char throatFormants48_53[6] = {72, 39, 31, 43, 30, 34};
+    static const unsigned char throatFormants48_53[6] = {72, 39, 31, 43, 30, 34};
 
     unsigned char pos = 5; //mem39216
 //pos38942:

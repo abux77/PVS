@@ -25,11 +25,18 @@ static unsigned cursor, failures;
 static uint32_t last_transfer;
 static bool splash_active, splash_started;
 static uint32_t splash_start;
+static bool frame_dirty;
+static uint32_t display_revision = 1u;
+static void bump_display_revision(void) {
+    if (++display_revision == 0u) display_revision = 1u;
+}
 bool oled_copy_display(uint8_t pixels[1024], bool *polarity) {
     memcpy(pixels, online ? sent : frame, sizeof sent);
     *polarity = online ? sent_inverted : inverted;
     return online;
 }
+uint32_t oled_display_revision(void) { return display_revision; }
+bool oled_splash_active(void) { return splash_active; }
 #define SPLASH_DURATION_US 3000000u
 static const oled_glyph_t *glyph(unsigned char c) {
     if (c >= 'a' && c <= 'z') c -= 'a' - 'A';
@@ -57,6 +64,8 @@ void oled_message(const char *top, const char *middle, const char *bottom) {
     draw_line(2,top);
     draw_line(24,middle);
     draw_line(46,bottom);
+    frame_dirty = true;
+    if (!online) bump_display_revision();
 }
 void oled_flash_screen(unsigned build) {
     char label[24];
@@ -69,6 +78,7 @@ void oled_notice(const char *top, const char *middle) {
     if (splash_active) return;
     oled_message(top,middle,"");
     inverted = true;
+    if (!online) bump_display_revision();
 }
 void oled_show(const char *mode, const char *pot1, const char *pot2) {
     oled_message(mode,pot2,pot1);
@@ -102,8 +112,8 @@ void oled_bank_list(unsigned bank, const char *const lines[12], unsigned count,
     inverted = false;
     memset(frame, 0, sizeof frame);
     /* Inverted 9px top header bar (y=0..8) with 1px padding around 5x7 text. */
-    for (unsigned x = 0; x < 128u; ++x)
-        for (unsigned y = 0; y < 9u; ++y) set_pixel(x, y, true);
+    memset(frame, 0xff, 128u);
+    for (unsigned x = 0; x < 128u; ++x) frame[128u + x] = 0x01u;
     char header[16];
     snprintf(header, sizeof header, "BANK %02u", bank);
     draw_small_text(2u, 1u, header, 10u, false);
@@ -150,6 +160,8 @@ void oled_bank_list(unsigned bank, const char *const lines[12], unsigned count,
     unsigned thumb_y = track_top + (scroll_row * (track_h - thumb_h)) / max_scroll;
     for (unsigned y = thumb_y; y < thumb_y + thumb_h; ++y)
         for (unsigned x = 125u; x <= 127u; ++x) set_pixel(x, y, true);
+    frame_dirty = true;
+    if (!online) bump_display_revision();
 }
 static bool write_bytes(const uint8_t *data, size_t size) {
     last_result = oled_i2c_write(address, data, size, 2000);
@@ -177,6 +189,8 @@ void oled_init(void) {
     memcpy(frame,oled_boot_logo,sizeof frame);
     /* Complement every byte so all initial chunks are sent, even solid ones. */
     for (unsigned i=0;i<sizeof sent;++i) sent[i]=(uint8_t)~frame[i];
+    frame_dirty = true;
+    bump_display_revision();
     splash_active=true;
     splash_started=false;
 }
@@ -192,14 +206,15 @@ void oled_task(void) {
         const uint8_t command[] = {0, inverted ? 0xa7 : 0xa6};
         stage = "inversion";
         if (!write_bytes(command,sizeof command)) {
-            online=false; ++failures; return;
+            online=false; ++failures; bump_display_revision(); return;
         }
         sent_inverted = inverted;
+        bump_display_revision();
         stage = "ready";
         last_transfer = time_us_32();
         return;
     }
-    if ((uint32_t)(now-last_transfer) < 1000u) return;
+    if (!frame_dirty || (uint32_t)(now-last_transfer) < 1000u) return;
     for (unsigned checked=0; checked<64; ++checked) {
         unsigned block=cursor;
         cursor=(cursor+1)%64;
@@ -211,18 +226,20 @@ void oled_task(void) {
         memcpy(data+1,frame+offset,16);
         stage = "page address";
         if (!write_bytes(command,sizeof command)) {
-            online=false; ++failures; return;
+            online=false; ++failures; bump_display_revision(); return;
         }
         stage = "pixel data";
         if (!write_bytes(data,sizeof data)) {
-            online=false; ++failures; return;
+            online=false; ++failures; bump_display_revision(); return;
         }
         ++chunks_sent;
         stage = "ready";
         memcpy(sent+offset,data+1,16);
+        bump_display_revision();
         last_transfer=time_us_32();
         return;
     }
+    frame_dirty = false;
     /* Start the hold only after the complete logo has reached the panel. */
     if (splash_active && !splash_started) {
         splash_start=now;

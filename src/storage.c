@@ -215,6 +215,9 @@ bool storage_reload_pending(void) {
 typedef struct {
     FIL file;
     const char *fallback;
+    uint8_t buffer[128];
+    UINT pos;
+    UINT size;
     bool opened;
     bool error;
 } text_reader_t;
@@ -247,13 +250,15 @@ static int reader_char(text_reader_t *reader) {
         ++reader->fallback;
         return c;
     }
-    unsigned char c;
-    UINT got;
-    if (f_read(&reader->file, &c, 1, &got) != FR_OK) {
-        reader->error = true;
-        return -1;
+    if (reader->pos >= reader->size) {
+        reader->pos = reader->size = 0;
+        if (f_read(&reader->file, reader->buffer, sizeof reader->buffer, &reader->size) != FR_OK) {
+            reader->error = true;
+            return -1;
+        }
+        if (!reader->size) return -1;
     }
-    return got ? c : -1;
+    return reader->buffer[reader->pos++];
 }
 
 /* Return 1 for a line, 0 for EOF, -1 for a rejected overlong/binary line.

@@ -60,16 +60,20 @@ static void console_controls(const char *result) {
 static void console_oled(unsigned chunk) {
     static uint8_t snapshot[1024];
     static bool inverted, online, valid;
-    static unsigned sequence;
+    static uint32_t snapshot_revision;
     char line[176];
     if (chunk >= 16 || (chunk && !valid)) return;
     if (!chunk) {
-        online = oled_copy_display(snapshot, &inverted);
-        valid = true;
-        ++sequence;
+        uint32_t revision = oled_display_revision();
+        if (!valid || revision != snapshot_revision) {
+            online = oled_copy_display(snapshot, &inverted);
+            snapshot_revision = revision;
+            valid = true;
+        }
     }
-    int length = snprintf(line, sizeof line, "PVS OLED 1 %u %u %u %u ",
-                          sequence, chunk, (unsigned)inverted, (unsigned)online);
+    int length = snprintf(line, sizeof line, "PVS OLED 1 %lu %u %u %u ",
+                          (unsigned long)snapshot_revision, chunk,
+                          (unsigned)inverted, (unsigned)online);
     static const char hex[] = "0123456789abcdef";
     for (unsigned i = 0; i < 64; ++i) {
         uint8_t value = snapshot[chunk * 64 + i];
@@ -98,26 +102,75 @@ bool storage_format_requested(void) {
     return requested;
 }
 
+static bool parse_uint_token(const char **cursor, unsigned max_digits, uint32_t *out) {
+    const char *p = *cursor;
+    while (*p == ' ') ++p;
+    if (*p < '0' || *p > '9') return false;
+    uint32_t value = 0;
+    unsigned digits = 0;
+    while (*p >= '0' && *p <= '9') {
+        if (++digits > max_digits) return false;
+        value = value * 10u + (uint32_t)(*p - '0');
+        ++p;
+    }
+    *cursor = p;
+    *out = value;
+    return true;
+}
+
+static bool parse_single_uint_cmd(const char *command, const char *prefix, size_t prefix_len,
+                                  unsigned max_digits, unsigned *out) {
+    if (strncmp(command, prefix, prefix_len)) return false;
+    const char *p = command + prefix_len;
+    uint32_t value;
+    if (!parse_uint_token(&p, max_digits, &value) || *p != '\0') return false;
+    *out = (unsigned)value;
+    return true;
+}
+
+static bool parse_phrase_cmd(const char *command, unsigned *key_out, unsigned *chunk_out) {
+    if (strncmp(command, "phrase ", 7)) return false;
+    const char *p = command + 7;
+    uint32_t key, chunk;
+    if (!parse_uint_token(&p, 2, &key) || *p != ' ') return false;
+    if (!parse_uint_token(&p, 1, &chunk) || *p != '\0') return false;
+    *key_out = (unsigned)key;
+    *chunk_out = (unsigned)chunk;
+    return true;
+}
+
+static bool parse_set_cmd(const char *command, char parameter[12], uint32_t *value_out) {
+    const char *p = command + 4;
+    while (*p == ' ') ++p;
+    unsigned len = 0;
+    while (*p && *p != ' ') {
+        if (len >= 11u) return false;
+        parameter[len++] = *p++;
+    }
+    if (!len || *p != ' ') return false;
+    parameter[len] = '\0';
+    return parse_uint_token(&p, 9, value_out) && *p == '\0';
+}
+
 static void console_command(char *command) {
     unsigned chunk;
     unsigned key;
-    char extra;
     if (!strcmp(command, "bank")) {
         console_bank();
-    } else if (sscanf(command, "phrase %2u %1u%c", &key, &chunk, &extra) == 2) {
+    } else if (parse_phrase_cmd(command, &key, &chunk)) {
         console_phrase(key, chunk);
-    } else if (sscanf(command, "key %2u%c", &key, &extra) == 1) {
+    } else if (parse_single_uint_cmd(command, "key ", 4, 2, &key)) {
         console_controls(pvs_trigger_key(key));
     } else if (!strcmp(command, "params")) {
         console_controls("ok");
     } else if (!strncmp(command, "set ", 4)) {
         char parameter[12];
-        unsigned long value;
+        uint32_t value;
         const char *result = "syntax";
-        if (sscanf(command, "set %11s %9lu%c", parameter, &value, &extra) == 2 && value <= UINT32_MAX)
-            result = pvs_controls_set(parameter, (uint32_t)value);
+        if (parse_set_cmd(command, parameter, &value))
+            result = pvs_controls_set(parameter, value);
         console_controls(result);
-    } else if (sscanf(command, "oled %2u%c", &chunk, &extra) == 1) {
+    } else if (parse_single_uint_cmd(command, "oled ", 5, 2, &chunk)) {
         console_oled(chunk);
     } else if (!strcmp(command, "bootsel")) {
         pvs_request_bootsel();

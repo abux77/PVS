@@ -65,6 +65,8 @@ target_compile_definitions(pvs PRIVATE
     PICO_STDIO_USB_ENABLE_TINYUSB_INIT=0
     PICO_STDIO_USB_ENABLE_RESET_VIA_VENDOR_INTERFACE=0
     PICO_STDIO_USB_STDOUT_TIMEOUT_US=0
+    PICO_PRINTF_SUPPORT_FLOAT=0
+    PICO_PRINTF_SUPPORT_EXPONENTIAL=0
     PICO_STACK_SIZE=4096
 )
 target_link_libraries(pvs pico_stdlib hardware_adc hardware_dma hardware_pio hardware_pwm

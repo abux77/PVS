@@ -1,19 +1,33 @@
 // SSD1306 page addressing: each byte stores one column of eight vertical pixels.
+function hexNibble(code) {
+  return code <= 57 ? code - 48 : (code | 32) - 87;
+}
+function decodeHex(hex) {
+  const length = hex.length >> 1;
+  const out = new Uint8Array(length);
+  for (let i = 0, j = 0; i < length; i++, j += 2)
+    out[i] = (hexNibble(hex.charCodeAt(j)) << 4) | hexNibble(hex.charCodeAt(j + 1));
+  return out;
+}
+
 export function parseOLED(line) {
   const match = /^PVS OLED 1 (\d+) (\d+) ([01]) ([01]) ([0-9a-f]{128})$/.exec(line.trim());
   if (!match || Number(match[2]) > 15) return null;
   return {sequence:Number(match[1]), chunk:Number(match[2]), inverted:match[3]==='1',
-    online:match[4]==='1', bytes:Uint8Array.from(match[5].match(/../g), value=>parseInt(value,16))};
+    online:match[4]==='1', bytes:decodeHex(match[5])};
 }
-export function rgba(pixels, inverted) {
-  const result = new Uint8ClampedArray(128 * 64 * 4);
-  for (let y=0; y<64; y++) for (let x=0; x<128; x++) {
-    const lit = Boolean(pixels[(y >> 3)*128+x] & (1 << (y & 7))) !== inverted;
-    const i=(y*128+x)*4;
-    result[i]=result[i+1]=result[i+2]=lit ? 255 : 0;
-    result[i+3]=255;
+export function rgba(pixels, inverted, out = new Uint8ClampedArray(128 * 64 * 4)) {
+  for (let y=0; y<64; y++) {
+    const pageOffset = (y >> 3) * 128;
+    const bit = 1 << (y & 7);
+    let i = y * 512;
+    for (let x=0; x<128; x++, i+=4) {
+      const value = (Boolean(pixels[pageOffset + x] & bit) !== inverted) ? 255 : 0;
+      out[i]=out[i+1]=out[i+2]=value;
+      out[i+3]=255;
+    }
   }
-  return result;
+  return out;
 }
 
 export const parameters = [
@@ -26,8 +40,8 @@ export const parameters = [
 ];
 export function parseParams(line) {
   const fields=line.trim().split(/\s+/);
-  if(fields.length!==15||fields.slice(0,3).join(' ')!=='PVS PARAMS 1')return null;
-  if(!fields.slice(3,14).every(value=>/^\d+$/.test(value)))return null;
+  if(fields.length!==15||fields[0]!=='PVS'||fields[1]!=='PARAMS'||fields[2]!=='1')return null;
+  for(let i=3;i<14;i++)if(!/^\d+$/.test(fields[i]))return null;
   const values=fields.slice(3,9).map(Number), [hardware,locked,busy,editable,mode]=fields.slice(9,14).map(Number);
   if(values.some((value,i)=>value<parameters[i].min||value>parameters[i].max)||hardware>63||locked>63||busy>1||editable>1||mode>6)return null;
   if(!['ok','hardware','range','unavailable','locked','parameter','syntax'].includes(fields[14]))return null;
@@ -50,6 +64,6 @@ export function parsePhrase(line) {
   const expected=Math.max(0,Math.min(48,length-chunk*48));
   if(hex==='-'?expected!==0:hex.length!==expected*2)return null;
   if(kind==='E'&&(length||locks))return null;
-  const bytes=hex==='-'?new Uint8Array():Uint8Array.from(hex.match(/../g),value=>parseInt(value,16));
+  const bytes=hex==='-'?new Uint8Array():decodeHex(hex);
   return {bank,revision,key,chunk,length,kind,locks,bytes};
 }

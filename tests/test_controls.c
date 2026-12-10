@@ -812,6 +812,8 @@ void pvs_memory_print_status(void) {}
 void pvs_build_print_status(void) {}
 
 void oled_init(void) {}
+bool oled_splash_active(void) { return false; }
+uint32_t oled_display_revision(void) { return 1u; }
 void oled_show(const char *mode, const char *p1, const char *p2) {
     bank_screen_active = false;
     snprintf(screen[0],32,"%s",mode);

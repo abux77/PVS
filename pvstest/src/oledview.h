@@ -33,5 +33,7 @@ private:
 
     Backend *m_backend = nullptr;
     QColor m_pixelColor = QColor("#e8f4ff");
+    QColor m_lastColor;
+    int m_lastRenderedFrames = -1;
     QImage m_image;
 };

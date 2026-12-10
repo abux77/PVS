@@ -1,9 +1,10 @@
 # PVS companion assets
 
 The two original PNG logos and Audiowide font were supplied by Andrew Buckie.
-The page uses the original `pvs-logo.png`; CSS clips its outer whitespace and
-inverts its black artwork for display on the guide's charcoal background.
-The source PNGs are unchanged.
+The source PNGs (`pvs-logo.png`, `pvs-logo-black-on-white.png`) are unchanged;
+the page loads a 2×-retina grayscale downscale (`pvs-logo-web.png`, 600×400)
+with CSS clipping its outer whitespace and inverting its black artwork for
+display on the guide's charcoal background.
 
 PVS logo: © 2026 Andrew Buckie, [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/).
 See [the project logo license](../../assets/LOGO_LICENSE.md). The displayed

@@ -28,14 +28,31 @@ int PVSOutputOkay(void) { return output.okay; }
 void PVSOutputSamples(unsigned position, const unsigned char samples[5]) {
     /* Upstream writes five samples ahead and overwrites some on the next
      * timetable event. Only publish samples which can no longer be changed. */
-    while (output.okay && output.position < position) {
-        output.block[output.used++] = output.pending[0];
-        memmove(output.pending, output.pending + 1, 4);
-        output.pending[4] = 0;
-        ++output.position;
-        if (output.used == sizeof output.block) {
-            output.okay = output.sink(output.block, output.used, output.context);
-            output.used = 0;
+    if (output.okay && output.position < position) {
+        unsigned remaining = position - output.position;
+        unsigned pending_index = 0;
+        output.position = position;
+        while (output.okay && remaining) {
+            size_t space = sizeof output.block - output.used;
+            unsigned take = remaining < space ? remaining : (unsigned)space;
+            if (pending_index < 5u) {
+                unsigned from_pending = 5u - pending_index;
+                if (from_pending > take) from_pending = take;
+                memcpy(output.block + output.used, output.pending + pending_index, from_pending);
+                output.used += from_pending;
+                pending_index += from_pending;
+                take -= from_pending;
+                remaining -= from_pending;
+            }
+            if (take) {
+                memset(output.block + output.used, 0, take);
+                output.used += take;
+                remaining -= take;
+            }
+            if (output.used == sizeof output.block) {
+                output.okay = output.sink(output.block, output.used, output.context);
+                output.used = 0;
+            }
         }
     }
     memcpy(output.pending, samples, 5);
@@ -97,9 +114,10 @@ bool sam_render(const sam_phonemes_t *p, uint8_t voice_speed, uint8_t voice_pitc
 uint8_t sam_quantize(uint8_t sample, uint8_t bits) {
     if (bits >= 8) return sample;
     if (bits < 1) bits = 1;
+    unsigned step = 1u << (8u - bits), half = step >> 1u, mask = ~(step - 1u);
     int value = (int)sample - 128;
-    int step = 1 << (8 - bits), half = step >> 1;
-    value = value >= 0 ? ((value + half) / step) * step : -(((-value + half) / step) * step);
+    if (value >= 0) value = (int)(((unsigned)value + half) & mask);
+    else value = -(int)(((unsigned)(-value) + half) & mask);
     if (value > 127) value = 127;
     if (value < -128) value = -128;
     return (uint8_t)(value + 128);

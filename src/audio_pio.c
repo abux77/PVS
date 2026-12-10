@@ -24,7 +24,8 @@ static volatile bool queued[2];
 /* Hardware BUSY can clear before its completion IRQ is serviced. */
 static volatile int active_channel = -1;
 static volatile bool started, stopped = true;
-static uint8_t depth = 8;
+static uint8_t depth = 8, lut_depth;
+static uint8_t quant_lut[256];
 static uint32_t rate = PVS_DEFAULT_RATE, restarts;
 static volatile uint32_t underruns;
 static void (*service_callback)(void *);
@@ -140,6 +141,10 @@ void audio_pwm_stop(void) {
 void audio_pwm_begin(uint8_t bits) {
     audio_pwm_stop();
     depth = bits < 1 ? 1 : bits > 8 ? 8 : bits;
+    if (depth < 8 && depth != lut_depth) {
+        for (unsigned i = 0; i < 256u; ++i) quant_lut[i] = sam_quantize((uint8_t)i, depth);
+        lut_depth = depth;
+    }
     filling = next_play = 0;
     used = 0;
     started = stopped = false;
@@ -191,7 +196,12 @@ bool audio_pwm_write(const uint8_t *pcm, size_t count) {
         if (stopped) return false;
         size_t n = AUDIO_BLOCK_BYTES - used;
         if (n > count) n = count;
-        for (size_t i = 0; i < n; ++i) blocks[filling][used + i] = sam_quantize(pcm[i], depth);
+        uint8_t *dst = &blocks[filling][used];
+        if (depth >= 8) {
+            memcpy(dst, pcm, n);
+        } else {
+            for (size_t i = 0; i < n; ++i) dst[i] = quant_lut[pcm[i]];
+        }
         used += n;
         pcm += n;
         count -= n;

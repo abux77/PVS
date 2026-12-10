@@ -313,6 +313,7 @@ private:
     QByteArray m_oledScratch;
     int m_oledNextChunk = 0;
     int m_oledSequence = -1;
+    int m_oledLastCompleteSeq = -1;
     bool m_oledChunkInFlight = false;
     qint64 m_oledChunkSentAt = 0;
     bool m_oledStatusSeen = false;

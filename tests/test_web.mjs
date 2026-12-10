@@ -7,6 +7,8 @@ test('strict versioned snapshots and SSD1306 page layout',()=>{
   const at=(x,y)=>image[(y*128+x)*4];
   assert.equal(at(0,0),255);assert.equal(at(0,1),0);assert.equal(at(127,15),255);
   assert.equal(at(127,8),0);assert.equal(rgba(bytes,true)[0],0);assert.equal(rgba(bytes,true)[4],255);
+  const reused=new Uint8ClampedArray(128*64*4);
+  assert.equal(rgba(bytes,false,reused),reused);assert.equal(reused[0],255);assert.equal(reused[4],0);
   const frame=parseOLED('PVS OLED 1 42 15 1 1 '+'ab'.repeat(64));
   assert.equal(frame.sequence,42);assert.equal(frame.chunk,15);assert.equal(frame.inverted,true);
   assert.equal(frame.bytes.length,64);assert.equal(frame.bytes[63],171);

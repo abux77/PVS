@@ -23,6 +23,7 @@ void OledView::setSource(QObject *obj) {
     if (m_backend)
         disconnect(m_backend, nullptr, this, nullptr);
     m_backend = b;
+    m_lastRenderedFrames = -1;
     if (m_backend) {
         connect(m_backend, &Backend::oledFrameChanged, this, &OledView::rebuildImage);
         connect(m_backend, &Backend::oledChanged, this, &OledView::rebuildImage);
@@ -40,11 +41,16 @@ void OledView::setPixelColor(const QColor &color) {
 }
 
 void OledView::rebuildImage() {
+    const int frames = m_backend ? m_backend->oledFrames() : 0;
+    if (frames == m_lastRenderedFrames && m_pixelColor == m_lastColor)
+        return;
+    m_lastRenderedFrames = frames;
+    m_lastColor = m_pixelColor;
+
     const QRgb bg = QColor("#050608").rgba();
     const QRgb fg = m_pixelColor.rgba();
-    m_image.fill(bg);
 
-    if (m_backend && m_backend->oledFrames() > 0) {
+    if (m_backend && frames > 0) {
         const QByteArray pixels = m_backend->oledPixels();
         const bool inverted = m_backend->oledInverted();
         if (pixels.size() == 1024) {
@@ -57,8 +63,11 @@ void OledView::rebuildImage() {
                     scanline[x] = lit ? fg : bg;
                 }
             }
+            update();
+            return;
         }
     }
+    m_image.fill(bg);
     update();
 }
 

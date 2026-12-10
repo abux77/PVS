@@ -839,6 +839,7 @@ void Backend::clearHardwareResults() {
     m_midiDetail.clear();
     m_midiNoteDetail.clear();
     m_oledFrames = 0;
+    m_oledLastCompleteSeq = -1;
 
     emit keysChanged();
     emit potsChanged();
@@ -997,6 +998,7 @@ void Backend::tryConnect() {
     m_oledStatusSeen = false;
     m_oledChunkInFlight = false;
     m_oledNextChunk = 0;
+    m_oledLastCompleteSeq = -1;
     m_haveParams = false;
 
     appendLog(tr("Connected to %1").arg(port));
@@ -1125,6 +1127,7 @@ void Backend::runAutoChecks() {
     m_oledStatusSeen = false;
     m_oledChunkInFlight = false;
     m_oledNextChunk = 0;
+    m_oledLastCompleteSeq = -1;
     emit oledChanged();
 
     sendSerialCommand("status");
@@ -1511,6 +1514,11 @@ void Backend::handleOledLine(const QString &line) {
 
     m_oledChunkInFlight = false;
     if (chunk == 0) {
+        if (m_oledFrames > 0 && seq == m_oledLastCompleteSeq &&
+            inverted == m_oledInverted && online == m_oledOnline) {
+            m_oledNextChunk = 0;
+            return;
+        }
         m_oledSequence = seq;
         m_oledScratch.fill('\0', 1024);
     }
@@ -1524,6 +1532,7 @@ void Backend::handleOledLine(const QString &line) {
     if (chunk == 15) {
         m_oledPixels = m_oledScratch;
         m_oledInverted = inverted;
+        m_oledLastCompleteSeq = seq;
         ++m_oledFrames;
         m_oledNextChunk = 0;
 
@@ -1540,6 +1549,12 @@ void Backend::handleOledLine(const QString &line) {
         }
     } else {
         m_oledNextChunk = chunk + 1;
+        if (m_connected && m_serialFd >= 0 && m_pvsMode != 5 && m_pvsMode != 6 &&
+            m_flashPhase == FlashPhase::Idle && m_midiPhase == MidiTestPhase::Idle &&
+            sendSerialCommand(QString("oled %1").arg(m_oledNextChunk))) {
+            m_oledChunkInFlight = true;
+            m_oledChunkSentAt = m_clock.elapsed();
+        }
     }
 }
 

@@ -81,17 +81,19 @@ int main(int argc,char **argv) {
     for(unsigned i=0;i<1024;++i) if(ram[i]) ++lit;
     assert(lit>100);
     unsigned steady=calls;
+    uint32_t steady_rev=oled_display_revision();
     for (unsigned i=0;i<100;++i) {fake_time+=1000;oled_task();}
-    assert(calls==steady);
+    assert(calls==steady && oled_display_revision()==steady_rev);
     oled_show("NORMAL","SPEED 255","PITCH 255");fake_time+=1000;oled_task();
-    assert(calls==steady);
+    assert(calls==steady && oled_display_revision()==steady_rev);
     oled_message("PRESET","LOADED","");
     for (unsigned i=0;i<100;++i) {fake_time+=1000;oled_task();}
     uint8_t normal[1024]; memcpy(normal,ram,sizeof normal);
     unsigned previous_calls=calls, previous_data=data_calls;
+    uint32_t before_invert_rev=oled_display_revision();
     oled_notice("PRESET","LOADED");
     oled_task(); /* No time advance: inversion bypasses chunk pacing. */
-    assert(inverted && calls==previous_calls+1 && data_calls==previous_data);
+    assert(inverted && calls==previous_calls+1 && data_calls==previous_data && oled_display_revision()!=before_invert_rev);
     assert(oled_copy_display(snapshot,&polarity));
     assert(polarity && !memcmp(snapshot,ram,sizeof ram));
     for (unsigned i=0;i<100;++i) {fake_time+=1000;oled_task();}
