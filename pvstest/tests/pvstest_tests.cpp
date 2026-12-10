@@ -84,6 +84,20 @@ private slots:
         QCOMPARE(build30.pvsModeName(), QString("Bank (D)"));
         QCOMPARE(build30.pot1Param(), QString("Bank Pan"));
         QCOMPARE(build30.pot2Param(), QString("Bank Scroll"));
+
+        build30.processSerialLine("DELAY MODE ON");
+        build30.processSerialLine("PVS PARAMS 1 72 96 128 128 22050 8 0 0 0 1 7 ok");
+        QCOMPARE(build30.keysTestedCount(), 2);
+        QCOMPARE(build30.pvsModeName(), QString("Delay (B)"));
+        QCOMPARE(build30.pot1Param(), QString("Delay Time"));
+        QCOMPARE(build30.pot2Param(), QString("Delay Feedback"));
+
+        build30.processSerialLine("DELAY FX MODE ON");
+        build30.processSerialLine("PVS PARAMS 1 72 96 128 128 22050 8 0 0 0 1 8 ok");
+        QCOMPARE(build30.keysTestedCount(), 2);
+        QCOMPARE(build30.pvsModeName(), QString("Delay FX (B)"));
+        QCOMPARE(build30.pot1Param(), QString("Delay Mix"));
+        QCOMPARE(build30.pot2Param(), QString("Delay Bits"));
     }
 
     void potSweepRequiresHardwareActiveAndFullRange() {

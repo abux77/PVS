@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "sam_pvs.h"
+#include "audio_delay.h"
 #include "sam_engine.h"
 #include "audio_pwm.h"
 #include "storage.h"
@@ -31,9 +32,13 @@ void audio_pwm_set_service_callback(void (*callback)(void *), void *context) {
     audio_service = callback; audio_context = context;
 }
 void audio_pwm_begin(uint8_t bits) { playing = true; ++begins; last_bits = bits; }
+void audio_pwm_set_bits(uint8_t bits) { last_bits = bits; }
 bool audio_pwm_write(const uint8_t *pcm, size_t count) {
     assert(playing && pcm && count <= 128);
-    for (size_t i = 0; i < count; ++i) pcm_hash = pcm_hash * 16777619u ^ pcm[i];
+    for (size_t i = 0; i < count; ++i) {
+        uint8_t s = audio_delay_active() ? audio_delay_process_sample(pcm[i]) : pcm[i];
+        pcm_hash = pcm_hash * 16777619u ^ s;
+    }
     samples += (unsigned)count;
     if (audio_service) audio_service(audio_context);
     return playing;
@@ -172,5 +177,138 @@ int main(void) {
             count_pcm, &count_pcm_bytes);
         assert(okay || count_pcm_bytes >= 1000000);
     }
-    puts("Speech wrapper, factory corpus, cancellation and 600 renderer sanitizer cases passed");
+    /* Delay DSP: bypass, impulse echo timing, low-pass feedback rolloff, tail drain & cancel. */
+    audio_delay_set(0, 50);
+    assert(!audio_delay_active() && !audio_delay_has_tail());
+    for (unsigned s = 0; s < 256; ++s)
+        assert(audio_delay_process_sample((uint8_t)s) == (uint8_t)s);
+
+    audio_delay_set(100, 50); /* 100 ms = 2205 samples at 22050 Hz, 50% fb, 50% mix, LPF. */
+    assert(audio_delay_active());
+    int dry_out = (int)audio_delay_process_sample(208) - 128; /* +80 impulse (linear region) */
+    assert(dry_out == 80);
+    int echo1_peak = 0, echo2_peak = 0;
+    unsigned echo1_spread = 0;
+    for (unsigned t = 1; t < 7000; ++t) {
+        int v = (int)audio_delay_process_sample(128) - 128;
+        if (t >= 2200 && t <= 2250) {
+            if (v > echo1_peak) echo1_peak = v;
+            if (v >= 2) ++echo1_spread;
+        }
+        if (t >= 4405 && t <= 4470) {
+            if (v > echo2_peak) echo2_peak = v;
+        }
+    }
+    assert(echo1_peak >= 12 && echo1_peak <= 25); /* LPF-smoothed 50% mix of +80 impulse */
+    assert(echo2_peak > 0 && echo2_peak < echo1_peak);
+    assert(echo1_spread >= 3); /* Low-pass spreads impulse across multiple samples */
+
+    /* Verify low-pass filter attenuates Nyquist alternation far more than low-freq signal. */
+    audio_delay_clear();
+    audio_delay_set(50, 70);
+    int hi_echo_peak = 0;
+    for (unsigned t = 0; t < 500; ++t)
+        (void)audio_delay_process_sample((t & 1u) ? 228 : 28);
+    for (unsigned t = 0; t < 2000; ++t) {
+        int v = abs((int)audio_delay_process_sample(128) - 128);
+        if (t >= 600 && t <= 1200 && v > hi_echo_peak) hi_echo_peak = v;
+    }
+    audio_delay_clear();
+    int lo_echo_peak = 0;
+    for (unsigned t = 0; t < 500; ++t)
+        (void)audio_delay_process_sample(228);
+    for (unsigned t = 0; t < 2000; ++t) {
+        int v = abs((int)audio_delay_process_sample(128) - 128);
+        if (t >= 600 && t <= 1200 && v > lo_echo_peak) lo_echo_peak = v;
+    }
+    assert(lo_echo_peak > hi_echo_peak * 2);
+
+    /* Self-oscillation at 115% feedback sustains cleanly without DC rail latch. */
+    audio_delay_clear();
+    audio_delay_set(100, 115);
+    assert(audio_delay_is_self_oscillating());
+    for (unsigned t = 0; t < 1000; ++t)
+        (void)audio_delay_process_sample((t / 36u) & 1u ? 198 : 78);
+    int64_t dc_sum = 0;
+    int late_peak = 0;
+    for (unsigned t = 0; t < 44100; ++t) {
+        int v = (int)audio_delay_process_sample(128) - 128;
+        if (t >= 33075) {
+            dc_sum += v;
+            if (abs(v) > late_peak) late_peak = abs(v);
+        }
+    }
+    assert(late_peak >= 35); /* Sustained self-oscillation after 2 seconds */
+    assert(llabs(dc_sum / 11025) <= 2); /* DC blocker prevents DC latch */
+    /* Pulling feedback below 100% decays back to silence cleanly. */
+    audio_delay_set(100, 50);
+    assert(!audio_delay_is_self_oscillating());
+    for (unsigned t = 0; t < 50000 && audio_delay_has_tail(); ++t)
+        (void)audio_delay_process_sample(128);
+    assert(!audio_delay_has_tail());
+
+    /* Delay FX: Mix 0% (transparent dry, no tail), Mix 100% (wet only), and independent delay bit depth. */
+    audio_delay_clear();
+    audio_delay_set(50, 50);
+    audio_delay_set_fx(0, 8);
+    assert(audio_delay_process_sample(255) == 255); /* Bit-exact dry at 0% mix */
+    assert(!audio_delay_has_tail() && !audio_delay_is_self_oscillating());
+
+    audio_delay_clear();
+    audio_delay_set_fx(100, 8);
+    assert(audio_delay_process_sample(208) == 128); /* 100% wet mutes dry impulse */
+    int wet100_peak = 0;
+    for (unsigned t = 1; t < 1500; ++t) {
+        int v = (int)audio_delay_process_sample(128) - 128;
+        if (t >= 1095 && t <= 1140 && v > wet100_peak) wet100_peak = v;
+    }
+    assert(wet100_peak >= 28); /* Full-level LPF-smoothed wet echo */
+
+    /* Delay bit depth crushes delayed repeats independently of dry output. */
+    audio_delay_clear();
+    audio_delay_set_fx(50, 8);
+    assert(audio_delay_process_sample(148) == 148); /* +20 impulse, dry uncrushed */
+    int bits8_small_peak = 0;
+    for (unsigned t = 1; t < 1300; ++t) {
+        int v = (int)audio_delay_process_sample(128) - 128;
+        if (t >= 1095 && t <= 1140 && v > bits8_small_peak) bits8_small_peak = v;
+    }
+    audio_delay_clear();
+    audio_delay_set_fx(50, 2);
+    assert(audio_delay_process_sample(148) == 148); /* Dry remains uncrushed at delay_bits=2 */
+    int bits2_small_peak = 0;
+    for (unsigned t = 1; t < 1300; ++t) {
+        int v = (int)audio_delay_process_sample(128) - 128;
+        if (t >= 1095 && t <= 1140 && v > bits2_small_peak) bits2_small_peak = v;
+    }
+    assert(bits8_small_peak >= 3 && bits2_small_peak == 0); /* 2-bit mid-tread deadzone crushes quiet echo */
+    audio_delay_clear();
+    assert(audio_delay_process_sample(208) == 208); /* +80 dry stays exact while delayed echo quantizes to +64 */
+    int bits2_loud_peak = 0;
+    for (unsigned t = 1; t < 1300; ++t) {
+        int v = (int)audio_delay_process_sample(128) - 128;
+        if (t >= 1095 && t <= 1140 && v > bits2_loud_peak) bits2_loud_peak = v;
+    }
+    assert(bits2_loud_peak >= 10 && bits2_loud_peak < wet100_peak);
+    audio_delay_set_fx(AUDIO_DELAY_DEFAULT_MIX, AUDIO_DELAY_DEFAULT_BITS);
+
+    /* Live delay time slew & full decay to silence. */
+    audio_delay_set(300, 90);
+    for (unsigned t = 0; t < 50000 && audio_delay_has_tail(); ++t)
+        (void)audio_delay_process_sample(128);
+    audio_delay_set(100, 50);
+    audio_delay_clear();
+    reset();
+    assert(sam_pvs_say("HELLO, THERE!"));
+    assert(begins == 1 && samples > 10000); /* Continuous stream across comma & tail drain */
+    unsigned with_delay_samples = samples;
+    /* Immediate cancellation during delay tail. */
+    audio_delay_clear();
+    reset();
+    cancel_at = with_delay_samples - 512;
+    assert(!sam_pvs_say("HELLO, THERE!"));
+    assert(!sam_pvs_is_busy() && !playing);
+    audio_delay_set(0, 50);
+
+    puts("Speech wrapper, factory corpus, delay DSP, cancellation and 600 renderer sanitizer cases passed");
 }

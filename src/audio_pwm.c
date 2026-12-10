@@ -1,4 +1,5 @@
 #include "audio_pwm.h"
+#include "audio_delay.h"
 #include "audio_rate.h"
 #include "pvs_config.h"
 #include "sam_engine.h"
@@ -139,13 +140,17 @@ void audio_pwm_stop(void) {
     restore_interrupts(irq);
 }
 
-void audio_pwm_begin(uint8_t bits) {
-    audio_pwm_stop();
+void audio_pwm_set_bits(uint8_t bits) {
     depth = bits < 1 ? 1 : bits > 8 ? 8 : bits;
     if (depth < 8 && depth != lut_depth) {
         for (unsigned i = 0; i < 256u; ++i) quant_lut[i] = sam_quantize((uint8_t)i, depth);
         lut_depth = depth;
     }
+}
+
+void audio_pwm_begin(uint8_t bits) {
+    audio_pwm_stop();
+    audio_pwm_set_bits(bits);
     filling = next_play = 0;
     used = 0;
     started = stopped = false;
@@ -189,7 +194,13 @@ bool audio_pwm_write(const uint8_t *pcm, size_t count) {
         size_t n = AUDIO_BLOCK_SAMPLES - used;
         if (n > count) n = count;
         uint16_t *dst = &blocks[filling][used];
-        if (depth >= 8) {
+        if (audio_delay_active()) {
+            if (depth >= 8) {
+                for (size_t i = 0; i < n; ++i) dst[i] = audio_delay_process_sample(pcm[i]);
+            } else {
+                for (size_t i = 0; i < n; ++i) dst[i] = audio_delay_process_sample(quant_lut[pcm[i]]);
+            }
+        } else if (depth >= 8) {
             for (size_t i = 0; i < n; ++i) dst[i] = pcm[i];
         } else {
             for (size_t i = 0; i < n; ++i) dst[i] = quant_lut[pcm[i]];

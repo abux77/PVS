@@ -48,9 +48,9 @@ def main():
         run([str(storage)], "real FAT filesystem, persistence, malformed files and USB ownership (ASan/UBSan)")
         speech = build / "test_speech"
         run(compiler + options + ["-Itests/stubs", "-Iinclude", "-Isrc/sam", "-Ithird_party/sam",
-            "tests/test_speech.c", "src/sam_pvs.c", "src/storage_format.c", "src/sam/sam_reciter.c",
-            "src/sam/sam_parser.c", "src/sam/sam_renderer.c", "third_party/sam/render.c",
-            "-o", str(speech)], "speech test compilation")
+            "tests/test_speech.c", "src/sam_pvs.c", "src/audio_delay.c", "src/storage_format.c",
+            "src/sam/sam_reciter.c", "src/sam/sam_parser.c", "src/sam/sam_renderer.c",
+            "third_party/sam/render.c", "-o", str(speech)], "speech test compilation")
         run([str(speech)], "all factory phrases, speech callbacks/cancellation and 600 renderer cases (ASan/UBSan)")
 
 

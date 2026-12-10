@@ -12,11 +12,14 @@
 #include "pots.h"
 #include "storage.h"
 #include "sam_pvs.h"
+#include "audio_delay.h"
 #include "ws2812.h"
 
 typedef enum {
     POT_SPEED, POT_PITCH, POT_MOUTH, POT_THROAT, POT_RATE, POT_BITS,
-    POT_CHROMATIC, POT_BANK_PAN, POT_BANK_SCROLL, POT_UNASSIGNED
+    POT_CHROMATIC, POT_BANK_PAN, POT_BANK_SCROLL,
+    POT_DELAY_TIME, POT_DELAY_FEEDBACK, POT_DELAY_MIX, POT_DELAY_BITS,
+    POT_UNASSIGNED
 } pot_context_t;
 typedef struct {
     pot_context_t context;
@@ -24,9 +27,10 @@ typedef struct {
     bool active;
 } pickup_t;
 
-/* User-selected modes are mutually exclusive; a bare active-mode tap
- * returns to Normal. Modifier chords retain their separate semantics. */
-static bool sample_mode, pitch_mode, voice_mode, bank_mode;
+/* User-selected modes are mutually exclusive; B cycles
+ * Sample -> Delay -> Delay FX -> Normal, while A/C/D toggle their mode.
+ * Modifier chords retain their separate semantics. */
+static bool sample_mode, delay_mode, delay_fx_mode, pitch_mode, voice_mode, bank_mode;
 static bool modifier_down[4], modifier_used[4];
 static phrase_bank_t phrases;
 static unsigned bank = 1, last_preset;
@@ -36,6 +40,10 @@ static sam_voice_t voice = {
     PVS_DEFAULT_SPEED, PVS_DEFAULT_PITCH, PVS_DEFAULT_MOUTH,
     PVS_DEFAULT_THROAT, PVS_DEFAULT_RATE, 8
 };
+static uint16_t delay_ms;
+static uint8_t delay_feedback = AUDIO_DELAY_DEFAULT_FEEDBACK;
+static uint8_t delay_mix = AUDIO_DELAY_DEFAULT_MIX;
+static uint8_t delay_bits = AUDIO_DELAY_DEFAULT_BITS;
 static sam_voice_t presets[12];
 static uint16_t preset_valid;
 static phrase_lock_t locks[12];
@@ -66,6 +74,7 @@ void pvs_request_bootsel(void) {
     if (!boot_request)
         printf("BOOTSEL requested; eject the PVS editing disk first if mounted.\n");
     boot_request = true;
+    sam_pvs_clear_delay();
     if (sam_pvs_is_busy()) sam_pvs_stop();
 }
 bool pvs_bootsel_ready(void) { return boot_ready; }
@@ -81,6 +90,7 @@ static bool edit_chord(matrix_state_t state) {
     if ((state.down & chord) != chord || !(state.pressed & chord)) return false;
     button_edit = true;
     modifier_used[0] = modifier_used[3] = true;
+    sam_pvs_clear_delay();
     if (sam_pvs_is_busy()) sam_pvs_stop();
     printf("A+D: USB edit requested\n");
     return true;
@@ -96,7 +106,8 @@ static const char *const pitch_names[12] = {
 };
 static const char *const context_names[] = {
     "speed", "pitch", "mouth", "throat", "sample rate", "bit depth",
-    "chromatic pitch", "bank pan", "bank scroll", "unassigned"
+    "chromatic pitch", "bank pan", "bank scroll",
+    "delay time", "delay feedback", "delay mix", "delay bits", "unassigned"
 };
 
 static int map_raw(uint16_t raw, int minimum, int maximum) {
@@ -120,6 +131,27 @@ static uint8_t bits_from_raw(uint16_t raw) {
     for (unsigned i = 0; i < 7; ++i)
         if (raw < boundaries[i]) return (uint8_t)(i + 1u);
     return 8;
+}
+
+static uint16_t delay_ms_from_raw(uint16_t raw) {
+    raw = (uint16_t)(65535u - raw);
+    if (raw < 655u) return 0u;
+    const uint32_t span = 65535u - 655u;
+    uint32_t ms = ((uint32_t)(raw - 655u) * AUDIO_DELAY_MAX_MS + span / 2u) / span;
+    ms = (ms + 2u) / 5u * 5u;
+    return ms > AUDIO_DELAY_MAX_MS ? AUDIO_DELAY_MAX_MS : (uint16_t)ms;
+}
+
+static uint8_t delay_fb_from_raw(uint16_t raw) {
+    return (uint8_t)map_raw((uint16_t)(65535u - raw), 0, AUDIO_DELAY_MAX_FEEDBACK);
+}
+
+static uint8_t delay_mix_from_raw(uint16_t raw) {
+    return (uint8_t)map_raw((uint16_t)(65535u - raw), 0, 100);
+}
+
+static uint8_t delay_bits_from_raw(uint16_t raw) {
+    return bits_from_raw((uint16_t)(65535u - raw));
 }
 
 #define DISPLAY_NOTICE_US 3000000u
@@ -164,13 +196,15 @@ static unsigned bank_max_pan(void) {
 }
 
 static void update_pots(bool announce);
+static void update_contexts(bool force);
+static void update_leds(void);
 
-static void display_task(void) {
+static void display_task_run(bool force) {
     static uint32_t last_update;
     uint32_t now = time_us_32();
-    if ((uint32_t)(now - last_update) >= 50000u) {
+    if (force || (uint32_t)(now - last_update) >= 50000u) {
         last_update = now;
-        if (!sam_pvs_is_busy() && !storage_edit_active()) update_pots(false);
+        if ((!sam_pvs_is_busy() || sam_pvs_in_tail()) && !storage_edit_active()) update_pots(false);
         if (oled_splash_active()) {
             display_cache.valid = false;
         } else if (storage_edit_active()) {
@@ -204,15 +238,24 @@ static void display_task(void) {
             notice_active = false;
             /* Display the controls the pots currently edit, rather than a
              * phrase lock's temporary override. */
-            const char *mode = sample_mode ? "SAMPLE" : pitch_mode ? "CHROMATIC" :
+            const char *mode = delay_fx_mode ? "DELAY FX" : delay_mode ? "DELAY" :
+                sample_mode ? "SAMPLE" : pitch_mode ? "CHROMATIC" :
                 voice_mode ? "VOICE" : "NORMAL";
-            uint32_t p1 = sample_mode ? voice.sample_rate : voice_mode ? voice.mouth : voice.speed;
-            uint32_t p2 = sample_mode ? voice.bit_depth : voice_mode ? voice.throat : voice.pitch;
+            uint32_t p1 = delay_fx_mode ? delay_mix : delay_mode ? delay_ms :
+                sample_mode ? voice.sample_rate : voice_mode ? voice.mouth : voice.speed;
+            uint32_t p2 = delay_fx_mode ? delay_bits : delay_mode ? delay_feedback :
+                sample_mode ? voice.bit_depth : voice_mode ? voice.throat : voice.pitch;
             if (!display_cache.valid || display_cache.kind != 0 ||
                 display_cache.mode != mode || display_cache.param1 != p1 ||
                 display_cache.param2 != p2) {
                 char first[24], second[24];
-                if (sample_mode) {
+                if (delay_fx_mode) {
+                    snprintf(first,sizeof first,"MIX %03u%%",(unsigned)delay_mix);
+                    snprintf(second,sizeof second,"DLY %u BIT",(unsigned)delay_bits);
+                } else if (delay_mode) {
+                    snprintf(first,sizeof first,"%04u MS",(unsigned)delay_ms);
+                    snprintf(second,sizeof second,"FDBK %03u%%",(unsigned)delay_feedback);
+                } else if (sample_mode) {
                     snprintf(first,sizeof first,"%05lu HZ",(unsigned long)voice.sample_rate);
                     snprintf(second,sizeof second,"%u BIT",voice.bit_depth);
                 } else if (voice_mode) {
@@ -232,6 +275,8 @@ static void display_task(void) {
     oled_task();
 }
 
+static void display_task(void) { display_task_run(false); }
+
 static void print_voice(void) {
     printf("Speed:%u Pitch:%u Mouth:%u Throat:%u Rate:%luHz Bits:%u\n",
            voice.speed, voice.pitch, voice.mouth, voice.throat,
@@ -242,6 +287,8 @@ static void update_leds(void) {
     ws2812_clear();
     for (unsigned i = 0; i < 2; ++i) {
         if (sample_mode) ws2812_set(i, 0, 0, 255);
+        else if (delay_mode) ws2812_set(i, 180, 0, 255);
+        else if (delay_fx_mode) ws2812_set(i, 0, 220, 255);
         if (bank_mode) ws2812_set(i + 2, 0, 255, 0);
         if (pitch_mode) ws2812_set(i + 4, 255, 0, 0);
         if (voice_mode) ws2812_set(i + 6, 255, 255, 255);
@@ -251,8 +298,8 @@ static void update_leds(void) {
 
 static void update_contexts(bool force) {
     pot_context_t contexts[2] = {
-        bank_mode ? POT_BANK_PAN : sample_mode ? POT_RATE : voice_mode ? POT_MOUTH : POT_SPEED,
-        bank_mode ? POT_BANK_SCROLL : pitch_mode ? POT_CHROMATIC : sample_mode ? POT_BITS : voice_mode ? POT_THROAT : POT_PITCH
+        bank_mode ? POT_BANK_PAN : delay_fx_mode ? POT_DELAY_MIX : delay_mode ? POT_DELAY_TIME : sample_mode ? POT_RATE : voice_mode ? POT_MOUTH : POT_SPEED,
+        bank_mode ? POT_BANK_SCROLL : delay_fx_mode ? POT_DELAY_BITS : delay_mode ? POT_DELAY_FEEDBACK : pitch_mode ? POT_CHROMATIC : sample_mode ? POT_BITS : voice_mode ? POT_THROAT : POT_PITCH
     };
     uint16_t raw[2];
     pots_read(&raw[0], &raw[1]);
@@ -308,6 +355,10 @@ static void effective_voice(void) {
 static void update_pots(bool announce) {
     uint16_t raw[2];
     sam_voice_t old = voice;
+    uint16_t old_delay_ms = delay_ms;
+    uint8_t old_delay_fb = delay_feedback;
+    uint8_t old_delay_mix = delay_mix;
+    uint8_t old_delay_bits = delay_bits;
     uint8_t flags = phrase_active ? active_lock.flags : 0;
     pots_read(&raw[0], &raw[1]);
     for (unsigned i = 0; i < 2; ++i) {
@@ -320,6 +371,10 @@ static void update_pots(bool announce) {
             case POT_THROAT: voice.throat = (uint8_t)map_raw(raw[i], 255, 1); break;
             case POT_RATE: voice.sample_rate = rate_from_raw(raw[i]); break;
             case POT_BITS: voice.bit_depth = bits_from_raw(raw[i]); break;
+            case POT_DELAY_TIME: delay_ms = delay_ms_from_raw(raw[i]); break;
+            case POT_DELAY_FEEDBACK: delay_feedback = delay_fb_from_raw(raw[i]); break;
+            case POT_DELAY_MIX: delay_mix = delay_mix_from_raw(raw[i]); break;
+            case POT_DELAY_BITS: delay_bits = delay_bits_from_raw(raw[i]); break;
             case POT_BANK_PAN: {
                 unsigned max_pan = bank_max_pan();
                 bank_scroll_col = max_pan ? (unsigned)(((uint32_t)raw[i] * (max_pan + 1u)) >> 16u) : 0u;
@@ -336,9 +391,18 @@ static void update_pots(bool announce) {
         }
     }
     effective_voice();
+    if (old_delay_ms != delay_ms || old_delay_fb != delay_feedback)
+        sam_pvs_set_delay(delay_ms, delay_feedback);
+    if (old_delay_mix != delay_mix || old_delay_bits != delay_bits)
+        sam_pvs_set_delay_fx(delay_mix, delay_bits);
     if (announce && (old.speed != voice.speed || old.pitch != voice.pitch || old.mouth != voice.mouth ||
         old.throat != voice.throat || old.sample_rate != voice.sample_rate || old.bit_depth != voice.bit_depth))
         print_voice();
+    if (announce && (old_delay_ms != delay_ms || old_delay_fb != delay_feedback ||
+        old_delay_mix != delay_mix || old_delay_bits != delay_bits))
+        printf("Delay:%ums Fdbk:%u%% Mix:%u%% Bits:%u LPF\n",
+               (unsigned)delay_ms, (unsigned)delay_feedback,
+               (unsigned)delay_mix, (unsigned)delay_bits);
 }
 
 static void before_word(void *unused) {
@@ -356,7 +420,8 @@ void pvs_controls_read(pvs_controls_t *state) {
         .busy = sam_pvs_is_busy(),
         .editable = initialized && !storage_edit_active() && !boot_request && !button_edit,
         .mode = storage_edit_active() ? 5 : boot_request ? 6 : bank_mode ? 4 :
-                pitch_mode ? 3 : sample_mode ? 2 : voice_mode ? 1 : 0};
+                delay_fx_mode ? 8 : delay_mode ? 7 : pitch_mode ? 3 :
+                sample_mode ? 2 : voice_mode ? 1 : 0};
     uint16_t raw[2];
     pots_read(&raw[0], &raw[1]);
     for (unsigned i = 0; i < 2; ++i)
@@ -407,7 +472,31 @@ const char *pvs_controls_set(const char *parameter, uint32_t value) {
 }
 
 void pvs_midi_cc(uint8_t controller, uint8_t value) {
-    if (controller < 20 || controller > 25 || value > 127) return;
+    if (value > 127) return;
+    if (controller >= 26 && controller <= 29) {
+        if (!initialized || storage_edit_active() || boot_request || button_edit) return;
+        uint16_t raw[2];
+        pots_read(&raw[0], &raw[1]);
+        if (controller == 26) {
+            delay_ms = (uint16_t)(((uint32_t)value * AUDIO_DELAY_MAX_MS + 63u) / 127u);
+            if (pickup[0].context == POT_DELAY_TIME) pickup[0] = (pickup_t){POT_DELAY_TIME, raw[0], false};
+            sam_pvs_set_delay(delay_ms, delay_feedback);
+        } else if (controller == 27) {
+            delay_feedback = (uint8_t)(((uint32_t)value * AUDIO_DELAY_MAX_FEEDBACK + 63u) / 127u);
+            if (pickup[1].context == POT_DELAY_FEEDBACK) pickup[1] = (pickup_t){POT_DELAY_FEEDBACK, raw[1], false};
+            sam_pvs_set_delay(delay_ms, delay_feedback);
+        } else if (controller == 28) {
+            delay_mix = (uint8_t)(((uint32_t)value * 100u + 63u) / 127u);
+            if (pickup[0].context == POT_DELAY_MIX) pickup[0] = (pickup_t){POT_DELAY_MIX, raw[0], false};
+            sam_pvs_set_delay_fx(delay_mix, delay_bits);
+        } else {
+            delay_bits = (uint8_t)(1u + ((uint32_t)value * 7u + 63u) / 127u);
+            if (pickup[1].context == POT_DELAY_BITS) pickup[1] = (pickup_t){POT_DELAY_BITS, raw[1], false};
+            sam_pvs_set_delay_fx(delay_mix, delay_bits);
+        }
+        return;
+    }
+    if (controller < 20 || controller > 25) return;
     static const char *const names[] = {"speed", "pitch", "mouth", "throat", "rate", "bits"};
     unsigned index = controller - 20;
     uint32_t minimum = index == 4 ? PVS_MIN_RATE : index == 0 || index == 5 ? 1u : 0u;
@@ -454,23 +543,96 @@ bool pvs_phrase_chunk(unsigned key, unsigned chunk, pvs_phrase_chunk_t *out) {
     return true;
 }
 
+static void apply_mode_tap(unsigned i) {
+    bool *modes[] = {&voice_mode, &sample_mode, &pitch_mode, &bank_mode};
+    const char *names[] = {"VOICE", "SAMPLE", "PITCH", "BANK"};
+    if (i == 1) {
+        if (sample_mode) {
+            sample_mode = delay_fx_mode = bank_mode = pitch_mode = voice_mode = false;
+            delay_mode = true;
+            printf("DELAY MODE ON\n");
+        } else if (delay_mode) {
+            sample_mode = delay_mode = bank_mode = pitch_mode = voice_mode = false;
+            delay_fx_mode = true;
+            printf("DELAY FX MODE ON\n");
+        } else if (delay_fx_mode) {
+            sample_mode = delay_mode = delay_fx_mode = bank_mode = pitch_mode = voice_mode = false;
+            printf("DELAY FX MODE OFF\n");
+        } else {
+            sample_mode = delay_mode = delay_fx_mode = bank_mode = pitch_mode = voice_mode = false;
+            sample_mode = true;
+            printf("SAMPLE MODE ON\n");
+        }
+        return;
+    }
+    bool enable = !*modes[i];
+    sample_mode = delay_mode = delay_fx_mode = bank_mode = pitch_mode = voice_mode = false;
+    *modes[i] = enable;
+    if (bank_mode) {
+        bank_scroll_row = 0;
+        bank_scroll_col = 0;
+        notice_active = false;
+    }
+    printf("%s MODE %s\n", names[i], enable ? "ON" : "OFF");
+}
+
 static void speech_service(void *unused) {
     (void)unused;
-    /* Phrase-key and edit requests interrupt playback. Defer all other
-     * events, and perform filesystem ownership changes after audio stops. */
+    /* Phrase-key and edit requests interrupt playback. Bare mode taps switch
+     * immediately in RAM so mode changes stay responsive during delay tails.
+     * Chords requiring flash I/O are deferred until audio stops. */
+    bool changed_mode = false;
     matrix_task();
     if (deferred_count < DEFERRED_EVENTS) {
         matrix_state_t event = matrix_scan();
         if (!edit_chord(event)) {
-            if (playing_button >= 0 && !bank_mode && !(event.down & 0xf000u)) {
-                for (unsigned button = 0; button < 12; ++button) {
-                    if (!(event.pressed & (1u << button))) continue;
-                    if (!pitch_mode && button >= phrases.count) continue;
-                    requested_button = (int)button;
-                    requested_midi = false;
-                    event.pressed &= (uint16_t)~(1u << button);
+            bool clear_locks_chord = modifier_down[3] && (event.pressed & (1u << 13));
+            for (unsigned i = 0; i < 4; ++i) {
+                uint16_t bit = (uint16_t)(1u << (12u + i));
+                if (!(event.pressed & bit)) continue;
+                if (clear_locks_chord && i == 1) {
+                    modifier_used[1] = modifier_used[3] = true;
                     sam_pvs_stop();
-                    break;
+                    continue;
+                }
+                modifier_down[i] = true;
+                modifier_used[i] = false;
+                event.pressed &= (uint16_t)~bit;
+            }
+            bool any_mod_down = modifier_down[0] || modifier_down[1] ||
+                modifier_down[2] || modifier_down[3];
+            if (event.pressed & 0x0fffu) {
+                if (any_mod_down || (event.down & 0xf000u)) {
+                    if (modifier_down[3]) modifier_used[3] = true;
+                    else if (modifier_down[1]) modifier_used[1] = true;
+                    else if (modifier_down[2]) modifier_used[2] = true;
+                    else if (modifier_down[0]) modifier_used[0] = true;
+                    if (sam_pvs_in_tail()) sam_pvs_stop();
+                } else if (bank_mode) {
+                    sam_pvs_stop();
+                } else if (playing_button >= 0) {
+                    for (unsigned button = 0; button < 12; ++button) {
+                        if (!(event.pressed & (1u << button))) continue;
+                        if (!pitch_mode && button >= phrases.count) continue;
+                        requested_button = (int)button;
+                        requested_midi = false;
+                        event.pressed &= (uint16_t)~(1u << button);
+                        sam_pvs_stop();
+                        break;
+                    }
+                }
+            }
+            for (unsigned i = 0; i < 4; ++i) {
+                uint16_t bit = (uint16_t)(1u << (12u + i));
+                if (!(event.released & bit)) continue;
+                if (!modifier_used[i]) {
+                    apply_mode_tap(i);
+                    changed_mode = true;
+                    modifier_down[i] = false;
+                    event.released &= (uint16_t)~bit;
+                } else if (!deferred_count && !event.pressed && !(event.released & 0x0fffu)) {
+                    modifier_down[i] = false;
+                    event.released &= (uint16_t)~bit;
                 }
             }
             if (event.pressed || event.released) {
@@ -478,6 +640,10 @@ static void speech_service(void *unused) {
                 ++deferred_count;
             }
         }
+    }
+    if (changed_mode) {
+        update_contexts(true);
+        update_leds();
     }
     ws2812_task();
     storage_console_service();
@@ -493,7 +659,34 @@ static void speech_service(void *unused) {
         }
     }
     sam_pvs_set_live_rate(target);
-    display_task();
+    if (delay_mode) {
+        uint16_t raw1, raw2;
+        pots_read(&raw1, &raw2);
+        bool changed = false;
+        if (pot_moved(0, raw1)) {
+            uint16_t next_ms = delay_ms_from_raw(raw1);
+            if (next_ms != delay_ms) { delay_ms = next_ms; changed = true; }
+        }
+        if (pot_moved(1, raw2)) {
+            uint8_t next_fb = delay_fb_from_raw(raw2);
+            if (next_fb != delay_feedback) { delay_feedback = next_fb; changed = true; }
+        }
+        if (changed) sam_pvs_set_delay(delay_ms, delay_feedback);
+    } else if (delay_fx_mode) {
+        uint16_t raw1, raw2;
+        pots_read(&raw1, &raw2);
+        bool changed = false;
+        if (pot_moved(0, raw1)) {
+            uint8_t next_mix = delay_mix_from_raw(raw1);
+            if (next_mix != delay_mix) { delay_mix = next_mix; changed = true; }
+        }
+        if (pot_moved(1, raw2)) {
+            uint8_t next_bits = delay_bits_from_raw(raw2);
+            if (next_bits != delay_bits) { delay_bits = next_bits; changed = true; }
+        }
+        if (changed) sam_pvs_set_delay_fx(delay_mix, delay_bits);
+    }
+    display_task_run(changed_mode);
 }
 
 static void reset_lock_combo(void) {
@@ -665,17 +858,20 @@ void pvs_print_status(void) {
     printf("PVS native SAM: bank%u startup preset%c phrases%u storage:%s\n",
            bank, last_preset ? keypad_label(last_preset - 1) : '-', phrases.count,
            storage_edit_active() ? "USB EDIT" : storage_is_ready() ? "mounted" : "factory fallback");
-    printf("Keypad: A=Voice B=Sample C=Chromatic D=Bank/preset; A+D=USB edit; B+C=BOOTSEL\n");
+    printf("Keypad: A=Voice B=Sample/Delay/DelayFX C=Chromatic D=Bank/preset; A+D=USB edit; B+C=BOOTSEL\n");
     print_voice();
-    printf("Modes sample:%u bank:%u pitch:%u voice:%u; word modulation ON\n",
-           sample_mode, bank_mode, pitch_mode, voice_mode);
+    printf("Delay:%ums Fdbk:%u%% Mix:%u%% Bits:%u LPF\n",
+           (unsigned)delay_ms, (unsigned)delay_feedback,
+           (unsigned)delay_mix, (unsigned)delay_bits);
+    printf("Modes sample:%u delay:%u delayfx:%u bank:%u pitch:%u voice:%u; word modulation ON\n",
+           sample_mode, delay_mode, delay_fx_mode, bank_mode, pitch_mode, voice_mode);
     printf("Pot1:%s %s Pot2:%s %s\n", context_names[pickup[0].context], pickup[0].active ? "active" : "waiting",
            context_names[pickup[1].context], pickup[1].active ? "active" : "waiting");
     matrix_print_status();
     pots_print_status();
     sam_pvs_print_status();
     pvs_memory_print_status();
-    printf("USB MIDI: channel 1; CC20-25 speed/pitch/mouth/throat/rate/bits; notes36-47 phrase keys\n");
+    printf("USB MIDI: channel 1; CC20-25 speed/pitch/mouth/throat/rate/bits; CC26-29 delay time/fb/mix/bits; notes36-47 phrase keys\n");
     printf("WS2812 GP22: PIO1 SM1, eight LEDs; USB serial: ? for commands\n");
 }
 
@@ -691,11 +887,13 @@ void pvs_init(void) {
     sam_pvs_set_word_callback(before_word, NULL);
     pvs_memory_init();
     display_cache.valid = false;
+    sam_pvs_set_delay(delay_ms, delay_feedback);
+    sam_pvs_set_delay_fx(delay_mix, delay_bits);
     initialized = true;
     pvs_reload_storage();
     update_leds();
     pvs_print_status();
-    printf("A voice; B sample; C chromatic; D bank browser / hold+phrase key presets\n"
+    printf("A voice; B sample->delay->delayfx->normal; C chromatic; D bank browser / hold+phrase key presets\n"
            "Hold B/C/A + phrase: release stores sample/pitch/voice lock; hold2s clears\n"
            "Hold D + phrase: release loads preset; hold2s stores. Hold D + B clears bank locks.\n"
            "A+D: USB edit; B+C or serial bootsel: firmware update. Repress playing phrase to restart.\n");
@@ -733,6 +931,9 @@ void pvs_task(void) {
             preset_button = -1;
             preset_stored = false;
             bank_mode = false;
+            delay_mode = false;
+            delay_fx_mode = false;
+            sam_pvs_clear_delay();
             memset(modifier_down, 0, sizeof modifier_down);
             memset(modifier_used, 0, sizeof modifier_used);
             modifier_used[0] = modifier_used[3] = true;
@@ -826,21 +1027,12 @@ void pvs_task(void) {
         }
     }
     /* A bare mode-button release selects one mode, or returns its active
-     * mode to Normal. Used preset/lock/edit chords never select a mode. */
-    bool *modes[] = {&voice_mode, &sample_mode, &pitch_mode, &bank_mode};
-    const char *names[] = {"VOICE", "SAMPLE", "PITCH", "BANK"};
+     * mode to Normal. B cycles Sample -> Delay -> Normal. Used preset/lock/edit
+     * chords never select a mode. */
     bool changed_mode = false;
     for (unsigned i = 0; i < 4; ++i) {
         if (!(state.released & (1u << (12u + i))) || modifier_used[i]) continue;
-        bool enable = !*modes[i];
-        sample_mode = bank_mode = pitch_mode = voice_mode = false;
-        *modes[i] = enable;
-        if (bank_mode) {
-            bank_scroll_row = 0;
-            bank_scroll_col = 0;
-            notice_active = false;
-        }
-        printf("%s MODE %s\n", names[i], enable ? "ON" : "OFF");
+        apply_mode_tap(i);
         changed_mode = true;
     }
     if (changed_mode) {

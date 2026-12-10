@@ -1,4 +1,5 @@
 #include "sam_pvs.h"
+#include "audio_delay.h"
 #include "pvs_memory.h"
 #include "sam_engine.h"
 #include "audio_pwm.h"
@@ -12,7 +13,7 @@
 static sam_voice_t voice = {72, 96, 128, 128, 22050, 8};
 static sam_phonemes_t phonemes;
 static char phonetic_text[SAM_PHONEME_CAPACITY];
-static bool busy, cancelled;
+static bool busy, cancelled, stream_open, in_tail;
 #define CACHE_SEGMENTS 96u
 typedef struct { size_t offset, count; uint8_t speed, pitch, mouth, throat; } cache_segment_t;
 static cache_segment_t segments[CACHE_SEGMENTS];
@@ -53,6 +54,15 @@ void sam_pvs_set_live_rate(uint32_t rate) {
     voice.sample_rate = rate;
     audio_pwm_set_rate(rate);
 }
+void sam_pvs_set_delay(uint16_t time_ms, uint8_t feedback_pct) {
+    audio_delay_set(time_ms, feedback_pct);
+}
+void sam_pvs_set_delay_fx(uint8_t mix_pct, uint8_t bit_depth) {
+    audio_delay_set_fx(mix_pct, bit_depth);
+}
+void sam_pvs_clear_delay(void) {
+    audio_delay_clear();
+}
 void sam_pvs_set_service_callback(void (*callback)(void *), void *context) {
     service_callback = callback;
     service_context = context;
@@ -63,6 +73,7 @@ void sam_pvs_set_word_callback(void (*callback)(void *), void *context) {
     word_context = context;
 }
 bool sam_pvs_is_busy(void) { return busy; }
+bool sam_pvs_in_tail(void) { return in_tail; }
 void sam_pvs_stop(void) { cancelled = true; audio_pwm_stop(); }
 
 static void service(void) {
@@ -79,6 +90,52 @@ static bool pcm_sink(const uint8_t *samples, size_t count, void *unused) {
     }
     return !cancelled && audio_pwm_write(samples, count);
 }
+static void begin_word_audio(void) {
+    if (!stream_open) {
+        audio_pwm_begin(voice.bit_depth);
+        stream_open = true;
+    } else {
+        audio_pwm_set_bits(voice.bit_depth);
+    }
+}
+static bool finish_word_audio(bool okay) {
+    if (!okay || cancelled) {
+        audio_pwm_stop();
+        stream_open = false;
+        return false;
+    }
+    if (!audio_delay_active()) {
+        okay = audio_pwm_end();
+        stream_open = false;
+    }
+    return okay && !cancelled;
+}
+static bool stream_silence(size_t sample_count) {
+    uint8_t silence[128];
+    memset(silence, 128, sizeof silence);
+    while (sample_count && !cancelled) {
+        size_t chunk = sample_count > sizeof silence ? sizeof silence : sample_count;
+        if (!audio_pwm_write(silence, chunk)) return false;
+        sample_count -= chunk;
+    }
+    return !cancelled;
+}
+static bool drain_delay_tail(void) {
+    uint64_t written = 0;
+    in_tail = true;
+    while (!cancelled && audio_delay_has_tail()) {
+        if (!stream_silence(128u)) break;
+        if (audio_delay_is_self_oscillating()) {
+            written = 0;
+        } else {
+            uint64_t max_samples = ((uint64_t)AUDIO_DELAY_MAX_TAIL_MS * voice.sample_rate) / 1000u;
+            written += 128u;
+            if (written >= max_samples) break;
+        }
+    }
+    in_tail = false;
+    return !cancelled;
+}
 static bool render_word(const char *text, bool phonetic) {
     size_t index = segment_cursor++;
     cache_segment_t key = {0, 0, voice.speed, voice.pitch, voice.mouth, voice.throat};
@@ -87,7 +144,7 @@ static bool render_word(const char *text, bool phonetic) {
         if (entry->speed == key.speed && entry->pitch == key.pitch &&
             entry->mouth == key.mouth && entry->throat == key.throat) {
             ++cache_hits;
-            audio_pwm_begin(voice.bit_depth);
+            begin_word_audio();
             bool okay = true;
             for (size_t n = 0; n < entry->count && okay && !cancelled;) {
                 size_t count = entry->count - n;
@@ -95,9 +152,7 @@ static bool render_word(const char *text, bool phonetic) {
                 okay = audio_pwm_write(cache_pcm + entry->offset + n, count);
                 n += count;
             }
-            if (okay && !cancelled) okay = audio_pwm_end();
-            else audio_pwm_stop();
-            return okay && !cancelled;
+            return finish_word_audio(okay);
         }
         cache_used = entry->offset;
         segment_count = index;
@@ -122,11 +177,10 @@ static bool render_word(const char *text, bool phonetic) {
     capture_start = cache_used;
     capturing = cache_pcm && index == segment_count && index < CACHE_SEGMENTS;
     capture_overflow = false;
-    audio_pwm_begin(voice.bit_depth);
+    begin_word_audio();
     bool okay = sam_render(&phonemes, voice.speed, voice.pitch, voice.mouth,
                            voice.throat, pcm_sink, NULL);
-    if (okay && !cancelled) okay = audio_pwm_end();
-    else audio_pwm_stop();
+    okay = finish_word_audio(okay);
     if (capturing) {
         if (okay && !cancelled && !capture_overflow) {
             key.offset = capture_start;
@@ -146,6 +200,10 @@ static unsigned punctuation_pause(char c) {
     }
 }
 static bool pause_ms(unsigned milliseconds) {
+    if (stream_open && audio_delay_active()) {
+        size_t samples = (size_t)(((uint64_t)milliseconds * voice.sample_rate) / 1000u);
+        return stream_silence(samples);
+    }
     absolute_time_t until = make_timeout_time_ms(milliseconds);
     while (!cancelled && !time_reached(until)) service();
     return !cancelled;
@@ -168,6 +226,7 @@ static bool speak(const char *text, bool phonetic) {
     segment_cursor = 0;
     busy = true;
     cancelled = false;
+    stream_open = false;
     bool okay = true;
     size_t at = 0;
     char word[PVS_MAX_PHRASE];
@@ -204,6 +263,12 @@ static bool speak(const char *text, bool phonetic) {
             }
         }
         service();
+    }
+    if (stream_open) {
+        if (okay && !cancelled && audio_delay_active()) okay = drain_delay_tail();
+        if (okay && !cancelled) okay = audio_pwm_end();
+        else audio_pwm_stop();
+        stream_open = false;
     }
     if (!okay && !cancelled) printf("SAM rejected malformed or oversized input\n");
     audio_pwm_stop();

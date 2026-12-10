@@ -62,7 +62,7 @@ The keypad uses the printed labels shown below:
 | Action | Behavior |
 | --- | --- |
 | keys 1–9, *, 0, # | Speak the assigned phrase |
-| Tap B | Toggle sample mode: pot 1 rate (direction reversed), pot 2 bit depth |
+| Tap B | Cycle Sample → Delay → Delay FX → Normal. Sample: pot 1 rate (direction reversed), pot 2 bit depth. Delay: pot 1 time (0–1000 ms, 0 = off), pot 2 low-pass feedback (0–120%, self-oscillates above 100%). Delay FX: pot 1 delay mix (0–100%), pot 2 delay bit depth (1–8 bit) |
 | Press A + D together | Stop speech and mount the USB editing drive; eject to resume |
 | Press a phrase key during playback | Stop the current phrase and start the selected phrase from the beginning |
 | Tap D | Enter or exit Bank Mode (compact OLED phrase list: keys 1–9, *, 0, # load banks 1–12; pot 2 scrolls rows; pot 1 pans long phrases) |
@@ -74,18 +74,20 @@ The keypad uses the printed labels shown below:
 | Hold that phrase ≥2 s | Clear that lock group |
 | Hold D, press B | Immediately clear all locks in this bank |
 
-Sample, Bank, Chromatic and Voice modes are mutually exclusive. Tapping a
-different mode button leaves the previous mode; tapping the active mode returns
-to Normal. Preset, lock and USB-edit chords keep their existing behavior. Each pot waits
-for 800 counts of movement on the reference's 16-bit scale after its context
-changes or a preset is recalled. The selected sample rate persists when sample
-mode is turned off. Voice modulation happens before each word; rate modulation
-also runs during playback. Locked groups override the relevant live controls
-for their phrase and leave the global voice intact.
+Sample, Delay, Delay FX, Bank, Chromatic and Voice modes are mutually exclusive. Tapping
+a different mode button leaves the previous mode; B cycles Sample → Delay → Delay FX → Normal
+while tapping A/C/D returns its active mode to Normal. Preset, lock and USB-edit
+chords keep their existing behavior. Each pot waits for 800 counts of movement on
+the reference's 16-bit scale after its context changes or a preset is recalled.
+The selected sample rate and delay settings persist when leaving those modes.
+Voice modulation happens before each word; rate and delay modulation also run
+during playback. Locked groups override the relevant live controls for their
+phrase and leave the global voice intact.
 
-LED pairs are sample blue (1–2), bank green (3–4), pitch red (5–6), and voice
-white (7–8). Default voice is speed 72, pitch 96, mouth 128, throat 128, 22050 Hz,
-8 bits. The supplied factory startup file selects bank 3 and preset 1.
+LED pairs are sample blue / delay purple / delay fx cyan (1–2), bank green (3–4), pitch red
+(5–6), and voice white (7–8). Default voice is speed 72, pitch 96, mouth 128,
+throat 128, 22050 Hz, 8 bits, delay off (0 ms, 50% feedback, 50% mix, 8-bit delay, low-pass
+filtered feedback). The supplied factory startup file selects bank 3 and preset 1.
 
 ## Editable files over USB
 
@@ -322,6 +324,10 @@ a USB host between it and another USB-only controller.
 | 23 | Throat | 0 → 255 |
 | 24 | Sample rate | 8000 → 88200 Hz |
 | 25 | Bit depth | 1 → 8 bits |
+| 26 | Delay time | 0 (off) → 1000 ms |
+| 27 | Delay feedback | 0 → 120% |
+| 28 | Delay mix | 0 → 100% |
+| 29 | Delay bit depth | 1 → 8 bits |
 
 Values are scaled linearly and rounded to the nearest integer. Larger Speed
 values follow SAM's native parameter (longer/slower speech). Each CC updates

@@ -21,7 +21,9 @@ test('parameter values, ownership and rejection results are validated',()=>{
   assert.deepEqual(state.values,[72,96,128,128,22050,8]);
   assert.equal(state.hardware,3);assert.equal(state.locked,12);assert.equal(state.busy,true);
   assert.equal(parseParams(valid.replace(' ok',' hardware')).result,'hardware');
-  for(const line of [valid.replace('1 72','1 0'),valid.replace('22050','999999'),valid.replace('3 12','64 12'),valid.replace(' ok',' wrong'),valid+' extra',valid.replace('1 72','1 -1'),valid.replace('8 3','9 3')])assert.equal(parseParams(line),null);
+  assert.equal(parseParams(valid.replace(' 0 ok',' 7 ok')).mode,7);
+  assert.equal(parseParams(valid.replace(' 0 ok',' 8 ok')).mode,8);
+  for(const line of [valid.replace('1 72','1 0'),valid.replace('22050','999999'),valid.replace('3 12','64 12'),valid.replace(' 0 ok',' 9 ok'),valid.replace(' ok',' wrong'),valid+' extra',valid.replace('1 72','1 -1'),valid.replace('8 3','9 3')])assert.equal(parseParams(line),null);
 });
 
 test('bank and phrase packets validate lengths, keys, locks and empty slots',()=>{

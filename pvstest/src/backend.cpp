@@ -227,6 +227,8 @@ QString Backend::pvsModeName() const {
     case 4: return tr("Bank (D)");
     case 5: return tr("USB Edit");
     case 6: return tr("BOOTSEL");
+    case 7: return tr("Delay (B)");
+    case 8: return tr("Delay FX (B)");
     default: return tr("Unknown");
     }
 }
@@ -1258,6 +1260,12 @@ void Backend::retranslate() {
     if (m_pvsMode == 4) {
         m_pots[0].paramName = tr("Bank Pan");
         m_pots[1].paramName = tr("Bank Scroll");
+    } else if (m_pvsMode == 8) {
+        m_pots[0].paramName = tr("Delay Mix");
+        m_pots[1].paramName = tr("Delay Bits");
+    } else if (m_pvsMode == 7) {
+        m_pots[0].paramName = tr("Delay Time");
+        m_pots[1].paramName = tr("Delay Feedback");
     } else if (m_pvsMode == 2) {
         m_pots[0].paramName = tr("Sample Rate");
         m_pots[1].paramName = tr("Bit Depth");
@@ -1427,6 +1435,14 @@ void Backend::updatePotFromParams(int potIndex, int mode, const std::array<uint3
     if (mode == 4) {
         // In Bank Mode (build 30+), pots browse the OLED phrase list without modifying voice parameters.
         paramName = (potIndex == 0) ? tr("Bank Pan") : tr("Bank Scroll");
+        valueText.clear();
+    } else if (mode == 8) {
+        // In Delay FX Mode, pots edit Delay Mix (0..100%) and Delay Bit Depth (1..8 bit).
+        paramName = (potIndex == 0) ? tr("Delay Mix") : tr("Delay Bits");
+        valueText.clear();
+    } else if (mode == 7) {
+        // In Delay Mode, pots edit Delay Time (0..1000 ms) and Delay Feedback (0..120%).
+        paramName = (potIndex == 0) ? tr("Delay Time") : tr("Delay Feedback");
         valueText.clear();
     } else if (potIndex == 0) {
         if (mode == 2) {
@@ -1611,11 +1627,11 @@ void Backend::handleStatusLine(const QString &line) {
 }
 
 void Backend::handleEventLine(const QString &line) {
-    // Mode buttons A/B/C/D (accepts both PRESET and BANK mode names across firmware builds).
-    static const QRegularExpression modeRe(R"(^(VOICE|SAMPLE|PITCH|PRESET|BANK) MODE (ON|OFF)$)");
+    // Mode buttons A/B/C/D (accepts PRESET/BANK and SAMPLE/DELAY/DELAY FX across firmware builds).
+    static const QRegularExpression modeRe(R"(^(VOICE|SAMPLE|DELAY FX|DELAY|PITCH|PRESET|BANK) MODE (ON|OFF)$)");
     if (const auto m = modeRe.match(line); m.hasMatch()) {
         const QString name = m.captured(1);
-        const int idx = (name == "VOICE") ? 12 : (name == "SAMPLE") ? 13 : (name == "PITCH") ? 14 : 15;
+        const int idx = (name == "VOICE") ? 12 : (name == "SAMPLE" || name == "DELAY" || name == "DELAY FX") ? 13 : (name == "PITCH") ? 14 : 15;
         markKeyPressed(idx, tr("Key %1 · %2").arg(QChar(kLogicalLabels[idx]), line));
         return;
     }

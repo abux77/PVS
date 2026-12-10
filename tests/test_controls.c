@@ -74,9 +74,23 @@ void ws2812_set(unsigned i, uint8_t r, uint8_t g, uint8_t b) {
 void ws2812_clear(void) { memset(leds, 0, sizeof leds); }
 void ws2812_show(void) {}
 void ws2812_task(void) {}
+static uint16_t rendered_delay_ms;
+static uint8_t rendered_delay_fb;
+static uint8_t rendered_delay_mix = 50;
+static uint8_t rendered_delay_bits = 8;
+static unsigned delay_clears;
 void sam_pvs_init(void) {}
 void sam_pvs_set_voice(const sam_voice_t *voice) { rendered_voice = *voice; }
 void sam_pvs_set_live_rate(uint32_t rate) { rendered_voice.sample_rate = rate; }
+void sam_pvs_set_delay(uint16_t time_ms, uint8_t feedback_pct) {
+    rendered_delay_ms = time_ms;
+    rendered_delay_fb = feedback_pct;
+}
+void sam_pvs_set_delay_fx(uint8_t mix_pct, uint8_t bit_depth) {
+    rendered_delay_mix = mix_pct;
+    rendered_delay_bits = bit_depth;
+}
+void sam_pvs_clear_delay(void) { ++delay_clears; }
 void sam_pvs_set_service_callback(void (*callback)(void *), void *context) {
     service_callback = callback; service_context = context;
 }
@@ -84,6 +98,7 @@ void sam_pvs_set_word_callback(void (*callback)(void *), void *context) {
     word_callback = callback; word_context = context;
 }
 bool sam_pvs_is_busy(void) { return audio_busy; }
+bool sam_pvs_in_tail(void) { return false; }
 void sam_pvs_stop(void) { audio_busy = false; }
 void sam_pvs_print_status(void) {}
 static bool mock_speech(const char *text, bool phonetic) {
@@ -244,8 +259,10 @@ static void test_modes_pickup(void) {
     clear_spoken(); tap(1);
     assert(spoken[0].voice.sample_rate == 8000 && spoken[0].voice.bit_depth == 1);
     assert(spoken[0].voice.pitch == 255 && spoken[0].voice.mouth == 255);
-    tap(14); pair(0, 0, 0, 255); pair(4, 0, 0, 0);
-    tap(14); pair(0, 0, 0, 0);
+    tap(14); pair(0, 0, 0, 255); pair(4, 0, 0, 0); /* Normal/Pitch -> Sample */
+    tap(14); pair(0, 180, 0, 255); /* Sample -> Delay */
+    tap(14); pair(0, 0, 220, 255); /* Delay -> Delay FX */
+    tap(14); pair(0, 0, 0, 0); /* Delay FX -> Normal */
     clear_spoken(); tap(1);
     assert(spoken[0].voice.sample_rate == 8000 && spoken[0].voice.bit_depth == 1);
 }
@@ -511,14 +528,154 @@ static void test_exclusive_modes(void) {
         for (unsigned to = 0; to < 4; ++to) {
             tap((unsigned[]){14,16,15,13}[from]);
             tap((unsigned[]){14,16,15,13}[to]);
+            if (from == 0 && to == 0) {
+                /* B cycles Sample -> Delay (purple) -> Delay FX (cyan) -> Normal. */
+                pair(0, 180, 0, 255);
+                for (unsigned i = 1; i < 4; ++i) pair(i * 2, 0, 0, 0);
+                tap(14); /* Delay -> Delay FX (cyan). */
+                pair(0, 0, 220, 255);
+                for (unsigned i = 1; i < 4; ++i) pair(i * 2, 0, 0, 0);
+                tap(14); /* Delay FX -> Normal. */
+                for (unsigned i = 0; i < 4; ++i) pair(i * 2, 0, 0, 0);
+                continue;
+            }
             for (unsigned i = 0; i < 4; ++i) {
                 bool active = from != to && i == to;
                 pair(i * 2, active ? colors[i][0] : 0,
                      active ? colors[i][1] : 0, active ? colors[i][2] : 0);
             }
-            if (from != to) tap((unsigned[]){14,16,15,13}[to]); /* Return to Normal. */
+            if (from != to) {
+                tap((unsigned[]){14,16,15,13}[to]);
+                if (to == 0) { tap(14); tap(14); } /* Sample -> Delay -> Delay FX -> Normal. */
+            }
         }
     }
+}
+
+static void change_delay_during_word(unsigned word) {
+    if (word == 0) { raw1 = 32768; raw2 = 0; }
+}
+static void test_delay_mode(void) {
+    boot(); tick(3100);
+    pvs_controls_t ctrl;
+    /* B cycles Sample -> Delay -> Normal. */
+    tap(14); pvs_controls_read(&ctrl); assert(ctrl.mode == 2);
+    pair(0, 0, 0, 255);
+    tap(14); tick(60); pvs_controls_read(&ctrl); assert(ctrl.mode == 7);
+    pair(0, 180, 0, 255);
+    assert(!strcmp(screen[0], "DELAY") && !strcmp(screen[1], "0000 MS") && !strcmp(screen[2], "FDBK 050%"));
+    /* Pickup threshold protects delay params until pot moves >= 800 counts. */
+    raw1 += 799; raw2 -= 799; tick(60);
+    assert(rendered_delay_ms == 0 && rendered_delay_fb == 50);
+    /* Sweep Pot 1 (CCW 65535 -> 0 ms, CW 0 -> 1000 ms) and Pot 2 (CCW 65535 -> 0%, CW 0 -> 120%). */
+    raw1 = 0; raw2 = 0; tick(60);
+    assert(rendered_delay_ms == 1000 && rendered_delay_fb == 120);
+    assert(!strcmp(screen[1], "1000 MS") && !strcmp(screen[2], "FDBK 120%"));
+    raw1 = 65535; raw2 = 65535; tick(60);
+    assert(rendered_delay_ms == 0 && rendered_delay_fb == 0);
+    assert(!strcmp(screen[1], "0000 MS") && !strcmp(screen[2], "FDBK 000%"));
+    /* Live delay modulation during speech. */
+    during_word = change_delay_during_word;
+    tap(1);
+    during_word = NULL;
+    assert(rendered_delay_ms >= 490 && rendered_delay_ms <= 505 && rendered_delay_fb == 120);
+    /* Third B tap enters Delay FX (cyan) for Delay Mix & Delay Bit Depth. */
+    tap(14); tick(60); pvs_controls_read(&ctrl); assert(ctrl.mode == 8);
+    pair(0, 0, 220, 255);
+    assert(!strcmp(screen[0], "DELAY FX") && !strcmp(screen[1], "MIX 050%") && !strcmp(screen[2], "DLY 8 BIT"));
+    /* Pickup threshold protects Delay FX params until pot moves >= 800 counts. */
+    raw1 += 799; raw2 += 799; tick(60);
+    assert(rendered_delay_mix == 50 && rendered_delay_bits == 8);
+    /* Sweep Pot 1 (CCW 65535 -> 0%, CW 0 -> 100%) and Pot 2 (CCW 65535 -> 1 bit, CW 0 -> 8 bit). */
+    raw1 = 0; raw2 = 0; tick(60);
+    assert(rendered_delay_mix == 100 && rendered_delay_bits == 8);
+    assert(!strcmp(screen[1], "MIX 100%") && !strcmp(screen[2], "DLY 8 BIT"));
+    raw1 = 65535; raw2 = 65535; tick(60);
+    assert(rendered_delay_mix == 0 && rendered_delay_bits == 1);
+    assert(!strcmp(screen[1], "MIX 000%") && !strcmp(screen[2], "DLY 1 BIT"));
+    /* Live Delay FX modulation during speech. */
+    during_word = change_delay_during_word;
+    tap(1);
+    during_word = NULL;
+    assert(rendered_delay_mix >= 49 && rendered_delay_mix <= 51 && rendered_delay_bits == 8);
+    /* Fourth B tap returns to Normal and retains all delay settings. */
+    tap(14); tick(60); pvs_controls_read(&ctrl); assert(ctrl.mode == 0);
+    pair(0, 0, 0, 0);
+    assert(rendered_delay_ms >= 490 && rendered_delay_fb == 120);
+    assert(rendered_delay_mix >= 49 && rendered_delay_mix <= 51 && rendered_delay_bits == 8);
+    /* USB MIDI CC 26 (delay time), CC 27 (feedback), CC 28 (mix), CC 29 (delay bits). */
+    pvs_midi_cc(26, 64); pvs_midi_cc(27, 64);
+    assert(rendered_delay_ms >= 500 && rendered_delay_ms <= 508);
+    assert(rendered_delay_fb >= 60 && rendered_delay_fb <= 61);
+    pvs_midi_cc(26, 0);
+    assert(rendered_delay_ms == 0);
+    pvs_midi_cc(28, 127); assert(rendered_delay_mix == 100);
+    pvs_midi_cc(28, 0); assert(rendered_delay_mix == 0);
+    pvs_midi_cc(28, 64); assert(rendered_delay_mix == 50);
+    pvs_midi_cc(29, 0); assert(rendered_delay_bits == 1);
+    pvs_midi_cc(29, 64); assert(rendered_delay_bits == 5);
+    pvs_midi_cc(29, 127); assert(rendered_delay_bits == 8);
+    /* Other mode buttons exit Delay and Delay FX cleanly. */
+    tap(14); tap(14); pvs_controls_read(&ctrl); assert(ctrl.mode == 7);
+    tap(14); pvs_controls_read(&ctrl); assert(ctrl.mode == 8);
+    tap(13); pvs_controls_read(&ctrl); assert(ctrl.mode == 1);
+    pair(0, 0, 0, 0); pair(6, 255, 255, 255);
+}
+
+static unsigned mid_speech_modes[4];
+static void tap_b_during_speech(unsigned word) {
+    if (word == 0) {
+        /* Press then release B during word 0 -> Sample immediately. */
+        matrix_event.down = matrix_event.pressed = (1u << 13);
+        matrix_event.released = 0;
+        service_callback(service_context);
+        matrix_event.down = matrix_event.pressed = 0;
+        matrix_event.released = (1u << 13);
+        service_callback(service_context);
+        pvs_controls_t c; pvs_controls_read(&c); mid_speech_modes[0] = c.mode;
+        assert(audio_busy && c.mode == 2);
+        pair(0, 0, 0, 255);
+        /* Press then release B again -> Delay immediately without interrupting speech. */
+        matrix_event.down = matrix_event.pressed = (1u << 13);
+        matrix_event.released = 0;
+        service_callback(service_context);
+        matrix_event.down = matrix_event.pressed = 0;
+        matrix_event.released = (1u << 13);
+        service_callback(service_context);
+        pvs_controls_read(&c); mid_speech_modes[1] = c.mode;
+        assert(audio_busy && c.mode == 7);
+        pair(0, 180, 0, 255);
+    } else if (word == 1) {
+        /* Press then release B a third time -> Delay FX immediately. */
+        matrix_event.down = matrix_event.pressed = (1u << 13);
+        matrix_event.released = 0;
+        service_callback(service_context);
+        matrix_event.down = matrix_event.pressed = 0;
+        matrix_event.released = (1u << 13);
+        service_callback(service_context);
+        pvs_controls_t c; pvs_controls_read(&c); mid_speech_modes[2] = c.mode;
+        assert(audio_busy && c.mode == 8);
+        pair(0, 0, 220, 255);
+        /* Press then release B a fourth time -> Normal immediately. */
+        matrix_event.down = matrix_event.pressed = (1u << 13);
+        matrix_event.released = 0;
+        service_callback(service_context);
+        matrix_event.down = matrix_event.pressed = 0;
+        matrix_event.released = (1u << 13);
+        service_callback(service_context);
+        pvs_controls_read(&c); mid_speech_modes[3] = c.mode;
+        assert(audio_busy && c.mode == 0);
+        pair(0, 0, 0, 0);
+    }
+}
+static void test_mode_switch_during_speech(void) {
+    boot();
+    during_word = tap_b_during_speech;
+    tap(1);
+    during_word = NULL;
+    assert(spoken_count == 2);
+    assert(mid_speech_modes[0] == 2 && mid_speech_modes[1] == 7 &&
+           mid_speech_modes[2] == 8 && mid_speech_modes[3] == 0);
 }
 
 static void test_idle_display(void) {
@@ -799,6 +956,8 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "retrigger")) test_retrigger();
     else if (!strcmp(argv[1], "edit_chord")) test_edit_chord();
     else if (!strcmp(argv[1], "exclusive_modes")) test_exclusive_modes();
+    else if (!strcmp(argv[1], "delay_mode")) test_delay_mode();
+    else if (!strcmp(argv[1], "mode_switch_during_speech")) test_mode_switch_during_speech();
     else if (!strcmp(argv[1], "idle_display")) test_idle_display();
     else if (!strcmp(argv[1], "display_notices")) test_display_notices();
     else assert(!"unknown scenario");
