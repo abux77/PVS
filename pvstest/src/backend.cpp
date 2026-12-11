@@ -229,8 +229,8 @@ Backend::~Backend() {
 
 QString Backend::pvsModeName() const {
     switch (m_pvsMode) {
-    case 0: return tr("Normal");
-    case 1: return tr("Voice (A)");
+    case 0: return tr("Voice · Speed/Pitch");
+    case 1: return tr("Voice · Mouth/Throat");
     case 2: return tr("Sample (B)");
     case 3: return tr("Chromatic (C)");
     case 4: return tr("Bank (D)");

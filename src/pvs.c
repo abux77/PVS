@@ -27,9 +27,9 @@ typedef struct {
     bool active;
 } pickup_t;
 
-/* User-selected modes are mutually exclusive; B cycles
- * Sample -> Delay -> Delay FX -> Normal, while A/C/D toggle their mode.
- * Modifier chords retain their separate semantics. */
+/* User-selected modes are mutually exclusive; A cycles Voice
+ * (Speed/Pitch <-> Mouth/Throat), B cycles Sample -> Delay -> Delay FX -> Sample,
+ * and C/D toggle Chromatic and Bank. Modifier chords retain their separate semantics. */
 static bool sample_mode, delay_mode, delay_fx_mode, pitch_mode, voice_mode, bank_mode;
 static bool modifier_down[4], modifier_used[4];
 static phrase_bank_t phrases;
@@ -239,15 +239,15 @@ static void display_task_run(bool force) {
             /* Display the controls the pots currently edit, rather than a
              * phrase lock's temporary override. */
             const char *mode = delay_fx_mode ? "DELAY FX" : delay_mode ? "DELAY" :
-                sample_mode ? "SAMPLE" : pitch_mode ? "CHROMATIC" :
-                voice_mode ? "VOICE" : "NORMAL";
+                sample_mode ? "SAMPLE" : pitch_mode ? "CHROMATIC" : "VOICE";
+            uint32_t page = voice_mode ? 1u : 0u;
             uint32_t p1 = delay_fx_mode ? delay_mix : delay_mode ? delay_ms :
                 sample_mode ? voice.sample_rate : voice_mode ? voice.mouth : voice.speed;
             uint32_t p2 = delay_fx_mode ? delay_bits : delay_mode ? delay_feedback :
                 sample_mode ? voice.bit_depth : voice_mode ? voice.throat : voice.pitch;
             if (!display_cache.valid || display_cache.kind != 0 ||
                 display_cache.mode != mode || display_cache.param1 != p1 ||
-                display_cache.param2 != p2) {
+                display_cache.param2 != p2 || display_cache.revision != page) {
                 char first[24], second[24];
                 if (delay_fx_mode) {
                     snprintf(first,sizeof first,"MIX %03u%%",(unsigned)delay_mix);
@@ -267,7 +267,7 @@ static void display_task_run(bool force) {
                 }
                 oled_show(mode,first,second);
                 display_cache = (display_cache_t){
-                    .valid = true, .kind = 0, .mode = mode, .param1 = p1, .param2 = p2
+                    .valid = true, .kind = 0, .mode = mode, .param1 = p1, .param2 = p2, .revision = page
                 };
             }
         }
@@ -546,6 +546,14 @@ bool pvs_phrase_chunk(unsigned key, unsigned chunk, pvs_phrase_chunk_t *out) {
 static void apply_mode_tap(unsigned i) {
     bool *modes[] = {&voice_mode, &sample_mode, &pitch_mode, &bank_mode};
     const char *names[] = {"VOICE", "SAMPLE", "PITCH", "BANK"};
+    if (i == 0) {
+        bool on_voice_speed_pitch = !sample_mode && !delay_mode && !delay_fx_mode &&
+                                    !bank_mode && !pitch_mode && !voice_mode;
+        sample_mode = delay_mode = delay_fx_mode = bank_mode = pitch_mode = voice_mode = false;
+        voice_mode = on_voice_speed_pitch;
+        printf("VOICE MODE %s\n", voice_mode ? "ON" : "OFF");
+        return;
+    }
     if (i == 1) {
         if (sample_mode) {
             sample_mode = delay_fx_mode = bank_mode = pitch_mode = voice_mode = false;
@@ -555,9 +563,6 @@ static void apply_mode_tap(unsigned i) {
             sample_mode = delay_mode = bank_mode = pitch_mode = voice_mode = false;
             delay_fx_mode = true;
             printf("DELAY FX MODE ON\n");
-        } else if (delay_fx_mode) {
-            sample_mode = delay_mode = delay_fx_mode = bank_mode = pitch_mode = voice_mode = false;
-            printf("DELAY FX MODE OFF\n");
         } else {
             sample_mode = delay_mode = delay_fx_mode = bank_mode = pitch_mode = voice_mode = false;
             sample_mode = true;
@@ -858,7 +863,7 @@ void pvs_print_status(void) {
     printf("PVS native SAM: bank%u startup preset%c phrases%u storage:%s\n",
            bank, last_preset ? keypad_label(last_preset - 1) : '-', phrases.count,
            storage_edit_active() ? "USB EDIT" : storage_is_ready() ? "mounted" : "factory fallback");
-    printf("Keypad: A=Voice B=Sample/Delay/DelayFX C=Chromatic D=Bank/preset; A+D=USB edit; B+C=BOOTSEL\n");
+    printf("Keypad: A=Voice(Speed/Pitch<->Mouth/Throat) B=Sample/Delay/DelayFX C=Chromatic D=Bank/preset; A+D=USB edit; B+C=BOOTSEL\n");
     print_voice();
     printf("Delay:%ums Fdbk:%u%% Mix:%u%% Bits:%u LPF\n",
            (unsigned)delay_ms, (unsigned)delay_feedback,
@@ -893,7 +898,7 @@ void pvs_init(void) {
     pvs_reload_storage();
     update_leds();
     pvs_print_status();
-    printf("A voice; B sample->delay->delayfx->normal; C chromatic; D bank browser / hold+phrase key presets\n"
+    printf("A voice (speed/pitch <-> mouth/throat); B sample->delay->delayfx; C chromatic; D bank browser / hold+phrase key presets\n"
            "Hold B/C/A + phrase: release stores sample/pitch/voice lock; hold2s clears\n"
            "Hold D + phrase: release loads preset; hold2s stores. Hold D + B clears bank locks.\n"
            "A+D: USB edit; B+C or serial bootsel: firmware update. Repress playing phrase to restart.\n");
@@ -1026,9 +1031,9 @@ void pvs_task(void) {
             reset_lock_combo();
         }
     }
-    /* A bare mode-button release selects one mode, or returns its active
-     * mode to Normal. B cycles Sample -> Delay -> Normal. Used preset/lock/edit
-     * chords never select a mode. */
+    /* A bare mode-button release selects one mode: A cycles Voice
+     * (Speed/Pitch <-> Mouth/Throat), B cycles Sample -> Delay -> Delay FX -> Sample,
+     * and C/D toggle Chromatic and Bank. Used preset/lock/edit chords never select a mode. */
     bool changed_mode = false;
     for (unsigned i = 0; i < 4; ++i) {
         if (!(state.released & (1u << (12u + i))) || modifier_used[i]) continue;

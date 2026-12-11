@@ -259,10 +259,11 @@ static void test_modes_pickup(void) {
     clear_spoken(); tap(1);
     assert(spoken[0].voice.sample_rate == 8000 && spoken[0].voice.bit_depth == 1);
     assert(spoken[0].voice.pitch == 255 && spoken[0].voice.mouth == 255);
-    tap(14); pair(0, 0, 0, 255); pair(4, 0, 0, 0); /* Normal/Pitch -> Sample */
+    tap(14); pair(0, 0, 0, 255); pair(4, 0, 0, 0); /* Voice/Pitch -> Sample */
     tap(14); pair(0, 180, 0, 255); /* Sample -> Delay */
     tap(14); pair(0, 0, 220, 255); /* Delay -> Delay FX */
-    tap(14); pair(0, 0, 0, 0); /* Delay FX -> Normal */
+    tap(14); pair(0, 0, 0, 255); /* Delay FX -> Sample */
+    tap(13); pair(0, 0, 0, 0); /* Sample -> Voice (Speed/Pitch) */
     clear_spoken(); tap(1);
     assert(spoken[0].voice.sample_rate == 8000 && spoken[0].voice.bit_depth == 1);
 }
@@ -383,10 +384,10 @@ static void test_bank_browser(void) {
     assert(disk_preset == 1 && !strcmp(spoken[spoken_count - 1].text, "loaded"));
     tick(1600);
     assert(bank_screen_active && bank_screen_bank == 2);
-    /* Tap D exits Bank Mode back to Normal and re-arms pot pickup. */
+    /* Tap D exits Bank Mode back to Voice (Speed/Pitch) and re-arms pot pickup. */
     tap(16); tick(60);
     pair(2, 0, 0, 0);
-    assert(!bank_screen_active && !strcmp(screen[0], "NORMAL"));
+    assert(!bank_screen_active && !strcmp(screen[0], "VOICE"));
     clear_spoken(); tap(1);
     assert(!strcmp(spoken[0].text, "bank2") && spoken[0].voice.speed == 60 && spoken[0].voice.pitch == 80);
 }
@@ -524,19 +525,36 @@ static void test_edit_chord(void) {
 static void test_exclusive_modes(void) {
     boot();
     const uint8_t colors[4][3] = {{0,0,255}, {0,255,0}, {255,0,0}, {255,255,255}};
+    const unsigned keys[4] = {14, 16, 15, 13};
     for (unsigned from = 0; from < 4; ++from) {
         for (unsigned to = 0; to < 4; ++to) {
-            tap((unsigned[]){14,16,15,13}[from]);
-            tap((unsigned[]){14,16,15,13}[to]);
+            tap(keys[from]);
+            tap(keys[to]);
             if (from == 0 && to == 0) {
-                /* B cycles Sample -> Delay (purple) -> Delay FX (cyan) -> Normal. */
+                /* B cycles Sample -> Delay (purple) -> Delay FX (cyan) -> Sample (blue). */
                 pair(0, 180, 0, 255);
                 for (unsigned i = 1; i < 4; ++i) pair(i * 2, 0, 0, 0);
                 tap(14); /* Delay -> Delay FX (cyan). */
                 pair(0, 0, 220, 255);
                 for (unsigned i = 1; i < 4; ++i) pair(i * 2, 0, 0, 0);
-                tap(14); /* Delay FX -> Normal. */
+                tap(14); /* Delay FX -> Sample (blue). */
+                pair(0, 0, 0, 255);
+                for (unsigned i = 1; i < 4; ++i) pair(i * 2, 0, 0, 0);
+                tap(13); /* Sample -> Voice (Speed/Pitch, all LEDs off). */
                 for (unsigned i = 0; i < 4; ++i) pair(i * 2, 0, 0, 0);
+                continue;
+            }
+            if (to == 3) {
+                /* Tapping A from any other mode (or from Voice Mouth/Throat) lands on Voice Speed/Pitch. */
+                for (unsigned i = 0; i < 4; ++i) pair(i * 2, 0, 0, 0);
+                if (from != 3) {
+                    /* Second tap of A cycles to Voice Mouth/Throat (white), third back to Speed/Pitch. */
+                    tap(13);
+                    pair(6, 255, 255, 255);
+                    for (unsigned i = 0; i < 3; ++i) pair(i * 2, 0, 0, 0);
+                    tap(13);
+                    for (unsigned i = 0; i < 4; ++i) pair(i * 2, 0, 0, 0);
+                }
                 continue;
             }
             for (unsigned i = 0; i < 4; ++i) {
@@ -545,8 +563,8 @@ static void test_exclusive_modes(void) {
                      active ? colors[i][1] : 0, active ? colors[i][2] : 0);
             }
             if (from != to) {
-                tap((unsigned[]){14,16,15,13}[to]);
-                if (to == 0) { tap(14); tap(14); } /* Sample -> Delay -> Delay FX -> Normal. */
+                if (to == 0) tap(13); /* Sample -> Voice (Speed/Pitch). */
+                else tap(keys[to]); /* D/C toggle back to Voice (Speed/Pitch). */
             }
         }
     }
@@ -598,9 +616,9 @@ static void test_delay_mode(void) {
     tap(1);
     during_word = NULL;
     assert(rendered_delay_mix >= 49 && rendered_delay_mix <= 51 && rendered_delay_bits == 8);
-    /* Fourth B tap returns to Normal and retains all delay settings. */
-    tap(14); tick(60); pvs_controls_read(&ctrl); assert(ctrl.mode == 0);
-    pair(0, 0, 0, 0);
+    /* Fourth B tap wraps back to Sample and retains all delay settings. */
+    tap(14); tick(60); pvs_controls_read(&ctrl); assert(ctrl.mode == 2);
+    pair(0, 0, 0, 255);
     assert(rendered_delay_ms >= 490 && rendered_delay_fb == 120);
     assert(rendered_delay_mix >= 49 && rendered_delay_mix <= 51 && rendered_delay_bits == 8);
     /* USB MIDI CC 26 (delay time), CC 27 (feedback), CC 28 (mix), CC 29 (delay bits). */
@@ -615,11 +633,15 @@ static void test_delay_mode(void) {
     pvs_midi_cc(29, 0); assert(rendered_delay_bits == 1);
     pvs_midi_cc(29, 64); assert(rendered_delay_bits == 5);
     pvs_midi_cc(29, 127); assert(rendered_delay_bits == 8);
-    /* Other mode buttons exit Delay and Delay FX cleanly. */
-    tap(14); tap(14); pvs_controls_read(&ctrl); assert(ctrl.mode == 7);
+    /* Other mode buttons exit Sample/Delay/Delay FX cleanly; A enters Voice Speed/Pitch then Mouth/Throat. */
+    tap(14); pvs_controls_read(&ctrl); assert(ctrl.mode == 7);
     tap(14); pvs_controls_read(&ctrl); assert(ctrl.mode == 8);
-    tap(13); pvs_controls_read(&ctrl); assert(ctrl.mode == 1);
+    tap(13); tick(60); pvs_controls_read(&ctrl); assert(ctrl.mode == 0);
+    pair(0, 0, 0, 0); pair(6, 0, 0, 0);
+    assert(!strcmp(screen[0], "VOICE") && !strcmp(screen[1], "SPEED 072") && !strcmp(screen[2], "PITCH 096"));
+    tap(13); tick(60); pvs_controls_read(&ctrl); assert(ctrl.mode == 1);
     pair(0, 0, 0, 0); pair(6, 255, 255, 255);
+    assert(!strcmp(screen[0], "VOICE") && !strcmp(screen[1], "MOUTH 128") && !strcmp(screen[2], "THROAT 128"));
 }
 
 static unsigned mid_speech_modes[4];
@@ -656,7 +678,7 @@ static void tap_b_during_speech(unsigned word) {
         pvs_controls_t c; pvs_controls_read(&c); mid_speech_modes[2] = c.mode;
         assert(audio_busy && c.mode == 8);
         pair(0, 0, 220, 255);
-        /* Press then release B a fourth time -> Normal immediately. */
+        /* Press then release B a fourth time -> wraps back to Sample immediately. */
         matrix_event.down = matrix_event.pressed = (1u << 13);
         matrix_event.released = 0;
         service_callback(service_context);
@@ -664,8 +686,8 @@ static void tap_b_during_speech(unsigned word) {
         matrix_event.released = (1u << 13);
         service_callback(service_context);
         pvs_controls_read(&c); mid_speech_modes[3] = c.mode;
-        assert(audio_busy && c.mode == 0);
-        pair(0, 0, 0, 0);
+        assert(audio_busy && c.mode == 2);
+        pair(0, 0, 0, 255);
     }
 }
 static void test_mode_switch_during_speech(void) {
@@ -675,17 +697,17 @@ static void test_mode_switch_during_speech(void) {
     during_word = NULL;
     assert(spoken_count == 2);
     assert(mid_speech_modes[0] == 2 && mid_speech_modes[1] == 7 &&
-           mid_speech_modes[2] == 8 && mid_speech_modes[3] == 0);
+           mid_speech_modes[2] == 8 && mid_speech_modes[3] == 2);
 }
 
 static void test_idle_display(void) {
     boot(); tick(3100);
-    assert(!strcmp(screen[1],"SPEED 072") && !strcmp(screen[2],"PITCH 096"));
+    assert(!strcmp(screen[0],"VOICE") && !strcmp(screen[1],"SPEED 072") && !strcmp(screen[2],"PITCH 096"));
     raw1 += 799; raw2 -= 799; tick(60);
     assert(rendered_voice.speed == 72 && rendered_voice.pitch == 96);
     raw1 = 65535; raw2 = 0; tick(60);
     assert(!speech_calls && rendered_voice.speed == 1 && rendered_voice.pitch == 10);
-    assert(!strcmp(screen[1],"SPEED 001") && !strcmp(screen[2],"PITCH 010"));
+    assert(!strcmp(screen[0],"VOICE") && !strcmp(screen[1],"SPEED 001") && !strcmp(screen[2],"PITCH 010"));
     tap(14); tick(60);
     assert(!strcmp(screen[0],"SAMPLE") && !strcmp(screen[1],"22050 HZ"));
     raw1=0; raw2=65535; tick(60);
@@ -696,24 +718,32 @@ static void test_idle_display(void) {
     assert(!strcmp(screen[0],"CHROMATIC") && !strcmp(screen[2],"PITCH 010"));
     raw2=65535; tick(60);
     assert(!strcmp(screen[2],"PITCH 255") && !speech_calls);
+    /* From Chromatic, first A tap returns to Voice Speed/Pitch; second A tap cycles to Voice Mouth/Throat. */
+    tap(13); tick(60);
+    assert(!strcmp(screen[0],"VOICE") && !strcmp(screen[1],"SPEED 001") && !strcmp(screen[2],"PITCH 255"));
     tap(13); tick(60); raw1=0; raw2=0; tick(60);
-    assert(!strcmp(screen[1],"MOUTH 255") && !strcmp(screen[2],"THROAT 255"));
+    assert(!strcmp(screen[0],"VOICE") && !strcmp(screen[1],"MOUTH 255") && !strcmp(screen[2],"THROAT 255"));
+    /* Redraws even when Speed/Pitch values equal Mouth/Throat values. */
+    tap(13); tick(60); raw1=65535; raw2=65535; tick(60); raw1=0; tick(60);
+    assert(!strcmp(screen[0],"VOICE") && !strcmp(screen[1],"SPEED 255") && !strcmp(screen[2],"PITCH 255"));
+    tap(13); tick(60);
+    assert(!strcmp(screen[0],"VOICE") && !strcmp(screen[1],"MOUTH 255") && !strcmp(screen[2],"THROAT 255"));
 }
 
 static void test_display_notices(void) {
     boot(); tick(60);
     assert(!strcmp(screen[0],"BANK 1") && !strcmp(screen[1],"LOADED"));
-    tick(1500); assert(!strcmp(screen[0],"NORMAL"));
+    tick(1500); assert(!strcmp(screen[0],"VOICE"));
     tap(16); tap(2); tick(60);
     assert(bank_screen_active && bank_screen_bank == 2);
-    tap(16); tick(60); assert(!bank_screen_active && !strcmp(screen[0],"NORMAL"));
+    tap(16); tick(60); assert(!bank_screen_active && !strcmp(screen[0],"VOICE"));
     lock_short(15,1); tick(60);
     assert(!strcmp(screen[0],"PARAMETER") && !strcmp(screen[1],"LOCKED"));
     press(16); press(1); tick(2000); release(1); release(16); tick(60);
     assert(!strcmp(screen[0],"PRESET") && !strcmp(screen[1],"STORED"));
     recall_preset_chord(1); tick(60);
     assert(!strcmp(screen[0],"PRESET") && !strcmp(screen[1],"LOADED"));
-    tick(1500); assert(!strcmp(screen[0],"NORMAL"));
+    tick(1500); assert(!strcmp(screen[0],"VOICE"));
     press(13); press(16); tick(60); tick(60);
     assert(!strcmp(screen[0],"USB EDIT") && !strcmp(screen[1],"SAVE FILES") && !strcmp(screen[2],"EJECT FILES"));
     tick(4000); assert(!strcmp(screen[0],"USB EDIT"));

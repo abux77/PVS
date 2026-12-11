@@ -57,7 +57,7 @@ with sync_playwright() as p:
     assert len(page.locator('#phrase-key-2 .phrase-text').inner_text())==383
     assert page.locator('#phrase-key-3 img').count()==0
     assert page.locator('#phrase-key-11').is_disabled()
-    assert page.locator('#hardware-mode').inner_text()=='NORMAL'
+    assert page.locator('#hardware-mode').inner_text()=='VOICE (SPEED/PITCH)'
     page.locator('#phrase-key-0').click()
     page.wait_for_function('window.mockTriggered===0')
     page.wait_for_function("document.querySelector('#phrase-key-0').classList.contains('playing')")
@@ -74,7 +74,7 @@ with sync_playwright() as p:
     # Physical movement and mode changes reach the page without web input.
     page.evaluate('window.mockState.values[0]=111;window.mockState.hardware=12;window.mockState.mode=1')
     page.wait_for_function("document.querySelector('#speed-value').value==='111' && document.querySelector('#mouth-value').disabled")
-    assert page.locator('#hardware-mode').inner_text()=='VOICE'
+    assert page.locator('#hardware-mode').inner_text()=='VOICE (MOUTH/THROAT)'
     assert page.locator('#speed-value').is_enabled()
     assert page.locator('#mouth-slider').is_disabled()
     page.evaluate('window.mockState.locked=48')

@@ -62,21 +62,20 @@ The keypad uses the printed labels shown below:
 | Action | Behavior |
 | --- | --- |
 | keys 1–9, *, 0, # | Speak the assigned phrase |
-| Tap B | Cycle Sample → Delay → Delay FX → Normal. Sample: pot 1 rate (direction reversed), pot 2 bit depth. Delay: pot 1 time (0–1000 ms, 0 = off), pot 2 low-pass feedback (0–120%, self-oscillates above 100%). Delay FX: pot 1 delay mix (0–100%), pot 2 delay bit depth (1–8 bit) |
+| Tap A | Cycle Voice pages (heading `VOICE`): Speed / Pitch ↔ Mouth / Throat |
+| Tap B | Cycle Sample → Delay → Delay FX → Sample. Sample: pot 1 rate (direction reversed), pot 2 bit depth. Delay: pot 1 time (0–1000 ms, 0 = off), pot 2 low-pass feedback (0–120%, self-oscillates above 100%). Delay FX: pot 1 delay mix (0–100%), pot 2 delay bit depth (1–8 bit) |
 | Press A + D together | Stop speech and mount the USB editing drive; eject to resume |
 | Press a phrase key during playback | Stop the current phrase and start the selected phrase from the beginning |
 | Tap D | Enter or exit Bank Mode (compact OLED phrase list: keys 1–9, *, 0, # load banks 1–12; pot 2 scrolls rows; pot 1 pans long phrases) |
 | Hold D + keys 1–9, *, 0, # (release <2 s) | Recall preset, speak confirmation |
 | Hold D + keys 1–9, *, 0, # (hold ≥2 s) | Store current voice to preset, speak confirmation |
 | Tap C | Toggle chromatic mode: keys 1–9, *, 0, # replay the last phrase at C–B |
-| Tap A | Toggle voice mode: pot 1 mouth, pot 2 throat |
 | Hold B/C/A + phrase, release phrase | Store sample/pitch/voice lock |
 | Hold that phrase ≥2 s | Clear that lock group |
 | Hold D, press B | Immediately clear all locks in this bank |
 
-Sample, Delay, Delay FX, Bank, Chromatic and Voice modes are mutually exclusive. Tapping
-a different mode button leaves the previous mode; B cycles Sample → Delay → Delay FX → Normal
-while tapping A/C/D returns its active mode to Normal. Preset, lock and USB-edit
+Voice (Speed/Pitch and Mouth/Throat), Sample, Delay, Delay FX, Bank, and Chromatic modes are mutually exclusive. Tapping
+A from another mode returns to Voice (Speed/Pitch), and tapping A again cycles between Speed/Pitch and Mouth/Throat (both titled `VOICE` on the OLED). Tapping B cycles Sample → Delay → Delay FX → Sample, while tapping C or D toggles Chromatic or Bank mode and returns to Voice (Speed/Pitch) when turned off. Preset, lock and USB-edit
 chords keep their existing behavior. Each pot waits for 800 counts of movement on
 the reference's 16-bit scale after its context changes or a preset is recalled.
 The selected sample rate and delay settings persist when leaving those modes.
