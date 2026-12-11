@@ -327,36 +327,75 @@ bool Backend::validateUf2File(const QString &path, Uf2Info *infoOut, QString *er
         return false;
     }
 
-    const QByteArray firstBlock = file.read(512);
-    if (firstBlock.size() != 512) {
-        if (errorOut) *errorOut = tr("Unable to read UF2 header");
+    const QByteArray allData = file.readAll();
+    if (allData.size() != size) {
+        if (errorOut) *errorOut = tr("Unable to read UF2 image");
         return false;
     }
 
-    const auto *b = reinterpret_cast<const unsigned char *>(firstBlock.constData());
-    const uint32_t magic0 = readLe32(b + 0);
-    const uint32_t magic1 = readLe32(b + 4);
-    const uint32_t flags = readLe32(b + 8);
-    const uint32_t payloadSize = readLe32(b + 16);
-    const uint32_t numBlocks = readLe32(b + 24);
-    const uint32_t familyId = (flags & kUf2FlagFamilyPresent) ? readLe32(b + 28) : 0u;
-    const uint32_t magicEnd = readLe32(b + 508);
+    const uint32_t totalBlocks = static_cast<uint32_t>(size / 512);
+    struct FamilyCount {
+        uint32_t familyId = 0;
+        uint32_t declared = 0;
+        uint32_t seen = 0;
+    };
+    QList<FamilyCount> families;
 
-    if (magic0 != kUf2MagicStart0 || magic1 != kUf2MagicStart1 || magicEnd != kUf2MagicEnd) {
-        if (errorOut) *errorOut = tr("File is not a valid UF2 image");
-        return false;
+    for (uint32_t idx = 0; idx < totalBlocks; ++idx) {
+        const auto *b = reinterpret_cast<const unsigned char *>(allData.constData() + static_cast<qint64>(idx) * 512);
+        const uint32_t magic0 = readLe32(b + 0);
+        const uint32_t magic1 = readLe32(b + 4);
+        const uint32_t flags = readLe32(b + 8);
+        const uint32_t payloadSize = readLe32(b + 16);
+        const uint32_t blockNo = readLe32(b + 20);
+        const uint32_t numBlocks = readLe32(b + 24);
+        const uint32_t familyId = (flags & kUf2FlagFamilyPresent) ? readLe32(b + 28) : 0u;
+        const uint32_t magicEnd = readLe32(b + 508);
+
+        if (magic0 != kUf2MagicStart0 || magic1 != kUf2MagicStart1 || magicEnd != kUf2MagicEnd) {
+            if (errorOut) *errorOut = tr("File is not a valid UF2 image");
+            return false;
+        }
+        if (payloadSize > 476 || numBlocks == 0 || blockNo >= numBlocks) {
+            if (errorOut) *errorOut = tr("UF2 block count does not match file size");
+            return false;
+        }
+
+        auto it = std::find_if(families.begin(), families.end(), [familyId](const FamilyCount &fc) {
+            return fc.familyId == familyId;
+        });
+        if (it == families.end()) {
+            families.append(FamilyCount{familyId, numBlocks, 1u});
+        } else {
+            if (it->declared != numBlocks) {
+                if (errorOut) *errorOut = tr("UF2 block count does not match file size");
+                return false;
+            }
+            ++it->seen;
+        }
     }
-    if (payloadSize > 476 || numBlocks == 0 || static_cast<qint64>(numBlocks) * 512 != size) {
-        if (errorOut) *errorOut = tr("UF2 block count does not match file size");
-        return false;
+
+    // Prefer a concrete MCU family (RP2040 / RP2350) over RP2350-E10 ABSOLUTE/DATA preamble blocks.
+    uint32_t primaryFamily = 0;
+    for (const FamilyCount &fc : families) {
+        if (fc.seen != fc.declared) {
+            if (errorOut) *errorOut = tr("UF2 block count does not match file size");
+            return false;
+        }
+        const bool isConcreteMcu = (fc.familyId == kFamilyRp2040 ||
+                                    fc.familyId == kFamilyRp2350ArmS ||
+                                    fc.familyId == kFamilyRp2350ArmNS ||
+                                    fc.familyId == kFamilyRp2350RiscV);
+        if (isConcreteMcu || primaryFamily == 0)
+            primaryFamily = fc.familyId;
     }
 
     info.valid = true;
-    info.numBlocks = numBlocks;
-    info.familyId = familyId;
+    info.numBlocks = totalBlocks;
+    info.familyId = primaryFamily;
     info.fileSize = size;
     info.buildNumber = readBuildNumberBesideUf2(path);
-    info.familyName = familyId ? familyDisplayName(familyId) : tr("Generic");
+    info.familyName = primaryFamily ? familyDisplayName(primaryFamily) : tr("Generic");
 
     if (infoOut)
         *infoOut = info;

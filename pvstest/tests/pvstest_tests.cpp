@@ -255,6 +255,14 @@ private slots:
         QCOMPARE(info.familyName, QString("RP2040"));
         QCOMPARE(info.buildNumber, 30);
 
+        // Multi-family RP2350 UF2 (2 ABSOLUTE preamble blocks + 5 RP2350 ARM-S blocks).
+        const QString rp2350Path = dir.filePath("pvs-pico2.uf2");
+        write(rp2350Path, makeFakeUf2(2, 0xE48BFF57u) + makeFakeUf2(5, 0xE48BFF59u));
+        QVERIFY(Backend::validateUf2File(rp2350Path, &info, &err));
+        QCOMPARE(info.numBlocks, 7u);
+        QCOMPARE(info.familyId, 0xE48BFF59u);
+        QCOMPARE(info.familyName, QString("RP2350"));
+
         const QString badPath = dir.filePath("bad.uf2");
         write(badPath, QByteArray(512, 'X'));
         QVERIFY(!Backend::validateUf2File(badPath, &info, &err));

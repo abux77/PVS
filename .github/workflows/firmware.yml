@@ -92,7 +92,7 @@ jobs:
 
           expected_families = {
               "pico": {0xE48BFF56},
-              "pico2": {0xE48BFF59, 0xE48BFF5A, 0xE48BFF5B, 0xE48BFF57},
+              "pico2": {0xE48BFF59, 0xE48BFF5A, 0xE48BFF5B},
           }
 
           assets = {}
@@ -100,12 +100,26 @@ jobs:
               path = Path("dist") / filename
               data = path.read_bytes()
               assert len(data) >= 512 and len(data) % 512 == 0, f"Invalid UF2 size: {filename}"
-              m0, m1, flags, _, _, _, num_blocks, family = struct.unpack_from("<8I", data, 0)
-              mend, = struct.unpack_from("<I", data, 508)
-              assert (m0, m1, mend) == (0x0A324655, 0x9E5D5157, 0x0AB16F30), f"Bad UF2 magic: {filename}"
-              assert num_blocks * 512 == len(data), f"Block count mismatch: {filename}"
-              if flags & 0x2000:
-                  assert family in expected_families[board], f"Unexpected family 0x{family:08X} for {board}"
+              total_blocks = len(data) // 512
+              declared_by_family = {}
+              seen_by_family = {}
+              for idx in range(total_blocks):
+                  off = idx * 512
+                  m0, m1, flags, _, payload_size, block_no, num_blocks, family = struct.unpack_from("<8I", data, off)
+                  mend, = struct.unpack_from("<I", data, off + 508)
+                  assert (m0, m1, mend) == (0x0A324655, 0x9E5D5157, 0x0AB16F30), f"Bad UF2 magic in {filename} block {idx}"
+                  assert payload_size <= 476 and num_blocks > 0 and block_no < num_blocks, f"Bad UF2 header in {filename} block {idx}"
+                  fam = family if (flags & 0x2000) else 0
+                  if fam in declared_by_family:
+                      assert declared_by_family[fam] == num_blocks, f"Inconsistent block count for family 0x{fam:08X} in {filename}"
+                  else:
+                      declared_by_family[fam] = num_blocks
+                  seen_by_family[fam] = seen_by_family.get(fam, 0) + 1
+              for fam, count in seen_by_family.items():
+                  assert count == declared_by_family[fam], f"Block count mismatch for family 0x{fam:08X} in {filename}: {count} != {declared_by_family[fam]}"
+              assert any(fam in expected_families[board] for fam in seen_by_family), (
+                  f"Expected family for {board} not found in {filename}; saw {[hex(f) for f in seen_by_family]}"
+              )
               assets[board] = {
                   "filename": filename,
                   "url": f"https://github.com/{repo}/releases/download/latest/{filename}",
