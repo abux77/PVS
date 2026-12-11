@@ -8,12 +8,14 @@
 #include <QSocketNotifier>
 #include <QStringList>
 #include <QTimer>
+#include <QUrl>
 #include <QVariantList>
 #include <array>
 #include <cstdint>
 #include <functional>
 
 class FilePicker;
+class QNetworkAccessManager;
 
 class Backend : public QObject {
     Q_OBJECT
@@ -82,6 +84,8 @@ class Backend : public QObject {
     Q_PROPERTY(bool canFlash READ canFlash NOTIFY flashChanged)
     Q_PROPERTY(QString flashStatus READ flashStatus NOTIFY flashChanged)
     Q_PROPERTY(double flashProgress READ flashProgress NOTIFY flashChanged)
+    Q_PROPERTY(bool firmwareFetching READ firmwareFetching NOTIFY flashChanged)
+    Q_PROPERTY(QString firmwareFetchStatus READ firmwareFetchStatus NOTIFY flashChanged)
 
     Q_PROPERTY(int checksPassedCount READ checksPassedCount NOTIFY summaryChanged)
     Q_PROPERTY(bool allPassed READ allPassed NOTIFY summaryChanged)
@@ -171,6 +175,8 @@ public:
     bool canFlash() const;
     QString flashStatus() const { return m_flashStatus; }
     double flashProgress() const { return m_flashProgress; }
+    bool firmwareFetching() const { return m_firmwareFetching; }
+    QString firmwareFetchStatus() const { return m_firmwareFetchStatus; }
 
     int checksPassedCount() const;
     bool allPassed() const { return checksPassedCount() == 4; }
@@ -183,6 +189,7 @@ public:
     Q_INVOKABLE void reconnect();
     Q_INVOKABLE void chooseFirmwareFile();
     Q_INVOKABLE void setFirmwareFile(const QString &path);
+    Q_INVOKABLE void fetchLatestFirmware();
     Q_INVOKABLE void flashFirmware();
     void retranslate();
 
@@ -195,6 +202,9 @@ public:
     void setBootselScanner(std::function<BootselDrive()> scanner);
     void setMountHelper(std::function<bool(const QString &, QString *)> helper);
     void setPostFlashConnector(std::function<bool()> connector);
+    void setFirmwareCacheDir(const QString &dir);
+    void setFirmwareManifestUrl(const QUrl &url);
+    void setHttpGetter(std::function<void(const QUrl &, std::function<void(const QByteArray &, const QString &)>)> getter);
     void scanBootselDrive();
 
     static double normalizeRate(uint32_t rate);
@@ -246,6 +256,23 @@ private:
         WaitVerify
     };
 
+    struct RemoteAsset {
+        QString board;
+        QString filename;
+        QUrl url;
+        qint64 size = 0;
+        QString sha256;
+    };
+
+    struct RemoteManifest {
+        bool valid = false;
+        int buildNumber = 0;
+        QString shortCommit;
+        QString builtAt;
+        QByteArray rawJson;
+        QList<RemoteAsset> assets;
+    };
+
     void tryConnect();
     void closeSerial(const QString &reason = {});
     void onSerialReadable();
@@ -262,6 +289,18 @@ private:
     void clearHardwareResults();
     void discoverDefaultFirmwareFile();
     void requestBootselMount(const QString &blockDevice);
+    void applyFirmwareFile(const QString &path, bool fromGithubCache, int manifestBuildNumber = 0, const QString &manifestShortCommit = {});
+    void updateFirmwareSummary();
+    QString firmwareCacheDir() const;
+    QString preferredBoardKey() const;
+    bool loadCachedManifest();
+    bool selectCachedGithubFirmwareForCurrentBoard();
+    void fetchLatestFirmwareInternal(bool silentOnError);
+    void downloadNextPendingAsset();
+    void finishFirmwareFetch(bool ok, const QString &message);
+    void httpGet(const QUrl &url, std::function<void(const QByteArray &, const QString &)> callback);
+    static RemoteManifest parseManifestJson(const QByteArray &data, QString *errorOut);
+    static QString fileSha256Hex(const QString &path);
 
     void appendLog(const QString &line);
     void markKeyPressed(int logicalIndex, const QString &description);
@@ -356,6 +395,21 @@ private:
     bool m_mountAttempted = false;
     bool m_flashVerifyRetried = false;
     QProcess *m_mountProcess = nullptr;
+
+    QNetworkAccessManager *m_net = nullptr;
+    QString m_firmwareCacheDir;
+    QUrl m_firmwareManifestUrl;
+    std::function<void(const QUrl &, std::function<void(const QByteArray &, const QString &)>)> m_httpGetter;
+    bool m_firmwareFetching = false;
+    QString m_firmwareFetchStatus;
+    bool m_manualFirmwareSelection = false;
+    bool m_usingCachedGithubFirmware = false;
+    QString m_firmwareShortCommit;
+    RemoteManifest m_cachedManifest;
+    RemoteManifest m_pendingManifest;
+    QList<RemoteAsset> m_pendingDownloads;
+    bool m_fetchSilentOnError = false;
+    int m_fetchDownloadedCount = 0;
 
     QTimer m_reconnectTimer;
     QTimer m_pollTimer;

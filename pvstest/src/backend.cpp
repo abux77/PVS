@@ -2,10 +2,17 @@
 #include "filepicker.h"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLocale>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QPointer>
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QVariantMap>
@@ -123,7 +130,8 @@ Backend::Backend(bool autoConnect, FilePicker *filePicker, QObject *parent)
       m_autoConnect(autoConnect),
       m_filePicker(filePicker),
       m_oledPixels(1024, '\0'),
-      m_oledScratch(1024, '\0') {
+      m_oledScratch(1024, '\0'),
+      m_firmwareManifestUrl(QStringLiteral("https://github.com/abux77/PVS/releases/download/latest/firmware-manifest.json")) {
     m_clock.start();
     m_pots[0].paramName = tr("Speed");
     m_pots[1].paramName = tr("Pitch");
@@ -203,6 +211,7 @@ Backend::Backend(bool autoConnect, FilePicker *filePicker, QObject *parent)
         scanMidiPorts();
         tryConnect();
         m_reconnectTimer.start();
+        fetchLatestFirmwareInternal(true);
     }
 }
 
@@ -278,7 +287,7 @@ int Backend::pot2SweepPercent() const {
 }
 
 bool Backend::canFlash() const {
-    if (m_flashPhase != FlashPhase::Idle)
+    if (m_flashPhase != FlashPhase::Idle || m_firmwareFetching)
         return false;
     if (!m_firmwareFileValid)
         return false;
@@ -385,7 +394,187 @@ bool Backend::boardMatchesUf2Family(const QString &boardId, uint32_t familyId, Q
     return true;
 }
 
+QString Backend::firmwareCacheDir() const {
+    if (!m_firmwareCacheDir.isEmpty())
+        return m_firmwareCacheDir;
+    QString base = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+    if (base.isEmpty())
+        base = QDir::home().filePath(".cache/pvstest");
+    return QDir(base).filePath("firmware");
+}
+
+QString Backend::preferredBoardKey() const {
+    if (m_bootselDetected && m_bootselBoard.contains("RP2350", Qt::CaseInsensitive))
+        return QStringLiteral("pico2");
+    if (m_connected && (m_boardInfo.contains("pico2", Qt::CaseInsensitive) ||
+                        m_boardInfo.contains("RP2350", Qt::CaseInsensitive)))
+        return QStringLiteral("pico2");
+    return QStringLiteral("pico");
+}
+
+QString Backend::fileSha256Hex(const QString &path) {
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly))
+        return {};
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    if (!hash.addData(&f))
+        return {};
+    return QString::fromLatin1(hash.result().toHex());
+}
+
+Backend::RemoteManifest Backend::parseManifestJson(const QByteArray &data, QString *errorOut) {
+    RemoteManifest manifest;
+    QJsonParseError parseErr;
+    const QJsonDocument doc = QJsonDocument::fromJson(data, &parseErr);
+    if (parseErr.error != QJsonParseError::NoError || !doc.isObject()) {
+        if (errorOut)
+            *errorOut = tr("Invalid firmware manifest JSON");
+        return manifest;
+    }
+
+    const QJsonObject root = doc.object();
+    manifest.buildNumber = root.value("build_number").toInt(0);
+    manifest.shortCommit = root.value("short_commit").toString().trimmed();
+    manifest.builtAt = root.value("built_at").toString().trimmed();
+    manifest.rawJson = data;
+
+    const QJsonObject assetsObj = root.value("assets").toObject();
+    for (const QString &board : {QStringLiteral("pico"), QStringLiteral("pico2")}) {
+        const QJsonValue val = assetsObj.value(board);
+        if (!val.isObject())
+            continue;
+        const QJsonObject obj = val.toObject();
+        const QString filename = obj.value("filename").toString().trimmed();
+        const QUrl url(obj.value("url").toString().trimmed());
+        if (filename.isEmpty() || filename.contains('/') || filename.contains('\\') || filename.contains(".."))
+            continue;
+        if (!url.isValid() || url.scheme().isEmpty())
+            continue;
+
+        RemoteAsset asset;
+        asset.board = board;
+        asset.filename = filename;
+        asset.url = url;
+        asset.size = static_cast<qint64>(obj.value("size").toDouble(0));
+        asset.sha256 = obj.value("sha256").toString().trimmed().toLower();
+        manifest.assets.append(asset);
+    }
+
+    if (manifest.assets.isEmpty()) {
+        if (errorOut)
+            *errorOut = tr("Firmware manifest contains no downloadable UF2 assets");
+        return manifest;
+    }
+
+    manifest.valid = true;
+    return manifest;
+}
+
+bool Backend::loadCachedManifest() {
+    QFile f(QDir(firmwareCacheDir()).filePath("firmware-manifest.json"));
+    if (!f.open(QIODevice::ReadOnly))
+        return false;
+    const RemoteManifest parsed = parseManifestJson(f.readAll(), nullptr);
+    if (!parsed.valid)
+        return false;
+    m_cachedManifest = parsed;
+    return true;
+}
+
+bool Backend::selectCachedGithubFirmwareForCurrentBoard() {
+    if (!m_cachedManifest.valid)
+        return false;
+
+    const QString wantedBoard = preferredBoardKey();
+    const QDir cacheDir(firmwareCacheDir());
+    const RemoteAsset *chosen = nullptr;
+    for (const RemoteAsset &a : m_cachedManifest.assets) {
+        if (a.board == wantedBoard && QFileInfo::exists(cacheDir.filePath(a.filename))) {
+            chosen = &a;
+            break;
+        }
+    }
+    if (!chosen) {
+        for (const RemoteAsset &a : m_cachedManifest.assets) {
+            if (QFileInfo::exists(cacheDir.filePath(a.filename))) {
+                chosen = &a;
+                break;
+            }
+        }
+    }
+    if (!chosen)
+        return false;
+
+    const QString path = cacheDir.filePath(chosen->filename);
+    if (m_usingCachedGithubFirmware && m_firmwareFileValid &&
+        m_firmwareFilePath == path &&
+        m_uf2Info.buildNumber == m_cachedManifest.buildNumber &&
+        m_firmwareShortCommit == m_cachedManifest.shortCommit) {
+        return true;
+    }
+    applyFirmwareFile(path, true, m_cachedManifest.buildNumber, m_cachedManifest.shortCommit);
+    return m_firmwareFileValid;
+}
+
+void Backend::updateFirmwareSummary() {
+    if (m_firmwareFileValid) {
+        const int kb = qMax(1, static_cast<int>((m_uf2Info.fileSize + 512) / 1024));
+        if (m_usingCachedGithubFirmware) {
+            if (m_uf2Info.buildNumber > 0 && !m_firmwareShortCommit.isEmpty()) {
+                m_firmwareFileSummary = tr("GitHub Build %1 (%2) · %3 · %4 KB")
+                    .arg(m_uf2Info.buildNumber).arg(m_firmwareShortCommit, m_uf2Info.familyName).arg(kb);
+            } else if (m_uf2Info.buildNumber > 0) {
+                m_firmwareFileSummary = tr("GitHub Build %1 · %2 · %3 KB")
+                    .arg(m_uf2Info.buildNumber).arg(m_uf2Info.familyName).arg(kb);
+            } else {
+                m_firmwareFileSummary = tr("GitHub · %1 · %2 KB").arg(m_uf2Info.familyName).arg(kb);
+            }
+        } else if (m_uf2Info.buildNumber > 0) {
+            m_firmwareFileSummary = tr("Build %1 · %2 · %3 KB").arg(m_uf2Info.buildNumber).arg(m_uf2Info.familyName).arg(kb);
+        } else {
+            m_firmwareFileSummary = tr("%1 · %2 KB").arg(m_uf2Info.familyName).arg(kb);
+        }
+    } else if (m_firmwareFilePath.isEmpty()) {
+        m_firmwareFileSummary = tr("Select a .uf2 firmware image to flash");
+    }
+}
+
+void Backend::applyFirmwareFile(const QString &path, bool fromGithubCache, int manifestBuildNumber, const QString &manifestShortCommit) {
+    if (m_flashPhase != FlashPhase::Idle)
+        return;
+
+    m_firmwareFilePath = path;
+    m_firmwareFileName = path.isEmpty() ? QString() : QFileInfo(path).fileName();
+
+    Uf2Info info;
+    QString err;
+    if (validateUf2File(path, &info, &err)) {
+        if (fromGithubCache && manifestBuildNumber > 0)
+            info.buildNumber = manifestBuildNumber;
+        m_uf2Info = info;
+        m_firmwareFileValid = true;
+        m_usingCachedGithubFirmware = fromGithubCache;
+        m_firmwareShortCommit = fromGithubCache ? manifestShortCommit : QString();
+        updateFirmwareSummary();
+        if (m_flashState == "fail") {
+            m_flashState = "idle";
+            m_flashStatus.clear();
+        }
+        appendLog(tr("Firmware selected: %1 (%2)").arg(m_firmwareFileName, m_firmwareFileSummary));
+    } else {
+        m_uf2Info = Uf2Info{};
+        m_firmwareFileValid = false;
+        m_usingCachedGithubFirmware = false;
+        m_firmwareShortCommit.clear();
+        m_firmwareFileSummary = err;
+    }
+    emit flashChanged();
+}
+
 void Backend::discoverDefaultFirmwareFile() {
+    if (loadCachedManifest() && selectCachedGithubFirmwareForCurrentBoard())
+        return;
+
     QStringList candidates;
     if (QCoreApplication::instance()) {
         const QDir appDir(QCoreApplication::applicationDirPath());
@@ -396,12 +585,221 @@ void Backend::discoverDefaultFirmwareFile() {
     candidates.append(QDir::home().filePath("Work/PVS/build-pico2/pvs.uf2"));
     for (const QString &candidate : candidates) {
         if (!candidate.isEmpty() && QFileInfo::exists(candidate)) {
-            setFirmwareFile(candidate);
+            applyFirmwareFile(candidate, false);
             return;
         }
     }
     m_firmwareFileSummary = tr("Select a .uf2 firmware image to flash");
     emit flashChanged();
+}
+
+void Backend::fetchLatestFirmware() {
+    m_manualFirmwareSelection = false;
+    fetchLatestFirmwareInternal(false);
+}
+
+void Backend::fetchLatestFirmwareInternal(bool silentOnError) {
+    if (m_firmwareFetching || m_flashPhase != FlashPhase::Idle)
+        return;
+
+    m_firmwareFetching = true;
+    m_fetchSilentOnError = silentOnError;
+    m_fetchDownloadedCount = 0;
+    m_pendingManifest = RemoteManifest{};
+    m_pendingDownloads.clear();
+    m_firmwareFetchStatus = tr("Checking GitHub for latest firmware…");
+    if (!silentOnError && m_flashState == "fail") {
+        m_flashState = "idle";
+        m_flashStatus.clear();
+    }
+    emit flashChanged();
+
+    httpGet(m_firmwareManifestUrl, [this](const QByteArray &data, const QString &error) {
+        if (!error.isEmpty()) {
+            finishFirmwareFetch(false, tr("GitHub firmware check failed: %1").arg(error));
+            return;
+        }
+
+        QString parseErr;
+        RemoteManifest manifest = parseManifestJson(data, &parseErr);
+        if (!manifest.valid) {
+            finishFirmwareFetch(false, parseErr);
+            return;
+        }
+
+        const QDir cacheDir(firmwareCacheDir());
+        if (!cacheDir.mkpath(".")) {
+            finishFirmwareFetch(false, tr("Cannot create firmware cache directory"));
+            return;
+        }
+
+        m_pendingManifest = manifest;
+        m_pendingDownloads.clear();
+        for (const RemoteAsset &asset : manifest.assets) {
+            const QString localPath = cacheDir.filePath(asset.filename);
+            Uf2Info existingInfo;
+            const bool validExisting = QFileInfo::exists(localPath) && validateUf2File(localPath, &existingInfo, nullptr);
+            const bool shaMatches = validExisting && !asset.sha256.isEmpty() &&
+                                    (fileSha256Hex(localPath) == asset.sha256);
+            if (!shaMatches)
+                m_pendingDownloads.append(asset);
+        }
+
+        downloadNextPendingAsset();
+    });
+}
+
+void Backend::downloadNextPendingAsset() {
+    const QDir cacheDir(firmwareCacheDir());
+    if (m_pendingDownloads.isEmpty()) {
+        const QString manifestPath = cacheDir.filePath("firmware-manifest.json");
+        const QString tmpManifest = manifestPath + ".tmp";
+        QFile mf(tmpManifest);
+        if (!mf.open(QIODevice::WriteOnly | QIODevice::Truncate) ||
+            mf.write(m_pendingManifest.rawJson) != m_pendingManifest.rawJson.size()) {
+            mf.close();
+            QFile::remove(tmpManifest);
+            finishFirmwareFetch(false, tr("Failed to save firmware manifest cache"));
+            return;
+        }
+        mf.close();
+        QFile::remove(manifestPath);
+        if (!QFile::rename(tmpManifest, manifestPath)) {
+            QFile::remove(tmpManifest);
+            finishFirmwareFetch(false, tr("Failed to update firmware manifest cache"));
+            return;
+        }
+
+        m_cachedManifest = m_pendingManifest;
+        if (!m_manualFirmwareSelection)
+            selectCachedGithubFirmwareForCurrentBoard();
+
+        QString doneMsg;
+        if (m_fetchDownloadedCount > 0) {
+            doneMsg = m_cachedManifest.buildNumber > 0
+                ? tr("Fetched Build %1 (%2) from GitHub")
+                      .arg(m_cachedManifest.buildNumber)
+                      .arg(m_cachedManifest.shortCommit.isEmpty() ? QStringLiteral("latest") : m_cachedManifest.shortCommit)
+                : tr("Fetched latest firmware from GitHub");
+        } else if (!m_fetchSilentOnError) {
+            doneMsg = m_cachedManifest.buildNumber > 0
+                ? tr("Firmware is up to date (Build %1)").arg(m_cachedManifest.buildNumber)
+                : tr("Firmware is up to date");
+        }
+        finishFirmwareFetch(true, doneMsg);
+        return;
+    }
+
+    const RemoteAsset asset = m_pendingDownloads.takeFirst();
+    m_firmwareFetchStatus = tr("Downloading %1…").arg(asset.filename);
+    emit flashChanged();
+
+    httpGet(asset.url, [this, asset](const QByteArray &data, const QString &error) {
+        if (!error.isEmpty()) {
+            finishFirmwareFetch(false, tr("Failed to download %1: %2").arg(asset.filename, error));
+            return;
+        }
+
+        if (!asset.sha256.isEmpty()) {
+            const QString gotSha = QString::fromLatin1(
+                QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex());
+            if (gotSha != asset.sha256) {
+                finishFirmwareFetch(false, tr("Checksum mismatch for %1").arg(asset.filename));
+                return;
+            }
+        }
+
+        const QDir cacheDir(firmwareCacheDir());
+        const QString targetPath = cacheDir.filePath(asset.filename);
+        const QString tmpPath = targetPath + ".tmp";
+        QFile out(tmpPath);
+        if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate) ||
+            out.write(data) != data.size()) {
+            out.close();
+            QFile::remove(tmpPath);
+            finishFirmwareFetch(false, tr("Failed to write %1 to cache").arg(asset.filename));
+            return;
+        }
+        out.close();
+
+        QString uf2Err;
+        if (!validateUf2File(tmpPath, nullptr, &uf2Err)) {
+            QFile::remove(tmpPath);
+            finishFirmwareFetch(false, tr("Downloaded %1 is invalid: %2").arg(asset.filename, uf2Err));
+            return;
+        }
+
+        QFile::remove(targetPath);
+        if (!QFile::rename(tmpPath, targetPath)) {
+            QFile::remove(tmpPath);
+            finishFirmwareFetch(false, tr("Failed to save %1 to cache").arg(asset.filename));
+            return;
+        }
+
+        ++m_fetchDownloadedCount;
+        downloadNextPendingAsset();
+    });
+}
+
+void Backend::finishFirmwareFetch(bool ok, const QString &message) {
+    m_firmwareFetching = false;
+    m_firmwareFetchStatus.clear();
+    m_pendingDownloads.clear();
+
+    if (ok) {
+        if (!message.isEmpty()) {
+            appendLog(message);
+            if (!m_fetchSilentOnError && m_flashPhase == FlashPhase::Idle) {
+                if (m_flashState == "fail")
+                    m_flashState = "idle";
+                m_flashStatus = message;
+            }
+        } else if (m_cachedManifest.valid) {
+            appendLog(tr("GitHub firmware up to date (Build %1)").arg(m_cachedManifest.buildNumber));
+        }
+    } else {
+        appendLog(message);
+        if (!m_fetchSilentOnError || !m_firmwareFileValid) {
+            if (!m_fetchSilentOnError && m_flashPhase == FlashPhase::Idle) {
+                m_flashState = "fail";
+                m_flashStatus = message;
+            }
+        }
+    }
+    emit flashChanged();
+}
+
+void Backend::httpGet(const QUrl &url, std::function<void(const QByteArray &, const QString &)> callback) {
+    if (m_httpGetter) {
+        m_httpGetter(url, std::move(callback));
+        return;
+    }
+    if (!m_net)
+        m_net = new QNetworkAccessManager(this);
+
+    QNetworkRequest req(url);
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    req.setTransferTimeout(15000);
+    req.setRawHeader("User-Agent", "pvstest/0.1.0");
+    req.setRawHeader("Cache-Control", "no-cache");
+
+    QNetworkReply *reply = m_net->get(req);
+    QPointer<Backend> self(this);
+    connect(reply, &QNetworkReply::finished, this, [self, reply, cb = std::move(callback)]() mutable {
+        const QByteArray payload = reply->readAll();
+        const int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        QString err;
+        if (reply->error() != QNetworkReply::NoError) {
+            err = httpStatus > 0
+                ? tr("HTTP %1 (%2)").arg(httpStatus).arg(reply->errorString())
+                : reply->errorString();
+        } else if (httpStatus >= 400) {
+            err = tr("HTTP %1").arg(httpStatus);
+        }
+        reply->deleteLater();
+        if (self)
+            cb(payload, err);
+    });
 }
 
 void Backend::chooseFirmwareFile() {
@@ -426,32 +824,8 @@ void Backend::chooseFirmwareFile() {
 void Backend::setFirmwareFile(const QString &path) {
     if (m_flashPhase != FlashPhase::Idle)
         return;
-
-    m_firmwareFilePath = path;
-    m_firmwareFileName = path.isEmpty() ? QString() : QFileInfo(path).fileName();
-
-    Uf2Info info;
-    QString err;
-    if (validateUf2File(path, &info, &err)) {
-        m_uf2Info = info;
-        m_firmwareFileValid = true;
-        const int kb = qMax(1, static_cast<int>((info.fileSize + 512) / 1024));
-        if (info.buildNumber > 0) {
-            m_firmwareFileSummary = tr("Build %1 · %2 · %3 KB").arg(info.buildNumber).arg(info.familyName).arg(kb);
-        } else {
-            m_firmwareFileSummary = tr("%1 · %2 KB").arg(info.familyName).arg(kb);
-        }
-        if (m_flashState == "fail") {
-            m_flashState = "idle";
-            m_flashStatus.clear();
-        }
-        appendLog(tr("Firmware selected: %1 (%2)").arg(m_firmwareFileName, m_firmwareFileSummary));
-    } else {
-        m_uf2Info = Uf2Info{};
-        m_firmwareFileValid = false;
-        m_firmwareFileSummary = err;
-    }
-    emit flashChanged();
+    m_manualFirmwareSelection = true;
+    applyFirmwareFile(path, false);
 }
 
 Backend::BootselDrive Backend::findSystemBootselDrive() {
@@ -505,6 +879,8 @@ void Backend::scanBootselDrive() {
         m_bootselPath = path;
         m_bootselBoard = drive.boardId;
         m_bootselBlockDevice = drive.blockDevice;
+        if (m_usingCachedGithubFirmware && !m_manualFirmwareSelection && m_flashPhase == FlashPhase::Idle)
+            selectCachedGithubFirmwareForCurrentBoard();
         emit flashChanged();
         emit stateChanged();
     }
@@ -545,7 +921,7 @@ void Backend::requestBootselMount(const QString &blockDevice) {
 }
 
 void Backend::flashFirmware() {
-    if (m_flashPhase != FlashPhase::Idle)
+    if (m_flashPhase != FlashPhase::Idle || m_firmwareFetching)
         return;
 
     // Re-validate the chosen file right before flashing in case it was rebuilt on disk.
@@ -557,12 +933,11 @@ void Backend::flashFirmware() {
         finishFlash(false, err);
         return;
     }
+    if (m_usingCachedGithubFirmware && m_cachedManifest.valid && freshInfo.buildNumber == 0)
+        freshInfo.buildNumber = m_cachedManifest.buildNumber;
     m_uf2Info = freshInfo;
     m_firmwareFileValid = true;
-    const int kb = qMax(1, static_cast<int>((freshInfo.fileSize + 512) / 1024));
-    m_firmwareFileSummary = freshInfo.buildNumber > 0
-        ? tr("Build %1 · %2 · %3 KB").arg(freshInfo.buildNumber).arg(freshInfo.familyName).arg(kb)
-        : tr("%1 · %2 KB").arg(freshInfo.familyName).arg(kb);
+    updateFirmwareSummary();
 
     if (m_connected && m_pvsMode == 5) {
         finishFlash(false, tr("Eject USB edit disk before flashing firmware"));
@@ -1276,14 +1651,7 @@ void Backend::retranslate() {
         m_pots[0].paramName = tr("Speed");
         m_pots[1].paramName = (m_pvsMode == 3) ? tr("Base Pitch") : tr("Pitch");
     }
-    if (m_firmwareFileValid) {
-        const int kb = qMax(1, static_cast<int>((m_uf2Info.fileSize + 512) / 1024));
-        m_firmwareFileSummary = m_uf2Info.buildNumber > 0
-            ? tr("Build %1 · %2 · %3 KB").arg(m_uf2Info.buildNumber).arg(m_uf2Info.familyName).arg(kb)
-            : tr("%1 · %2 KB").arg(m_uf2Info.familyName).arg(kb);
-    } else if (m_firmwareFilePath.isEmpty()) {
-        m_firmwareFileSummary = tr("Select a .uf2 firmware image to flash");
-    }
+    updateFirmwareSummary();
     emit stateChanged();
     emit keysChanged();
     emit potsChanged();
@@ -1590,6 +1958,8 @@ void Backend::handleStatusLine(const QString &line) {
     static const QRegularExpression boardRe(R"(^Board:(\S+)\s+CPU:(\S+))");
     if (const auto m = boardRe.match(line); m.hasMatch()) {
         m_boardInfo = QString("%1 · %2").arg(m.captured(1), m.captured(2));
+        if (m_usingCachedGithubFirmware && !m_manualFirmwareSelection && m_flashPhase == FlashPhase::Idle)
+            selectCachedGithubFirmwareForCurrentBoard();
         emit stateChanged();
         return;
     }
@@ -1750,4 +2120,16 @@ void Backend::setMountHelper(std::function<bool(const QString &, QString *)> hel
 
 void Backend::setPostFlashConnector(std::function<bool()> connector) {
     m_postFlashConnector = std::move(connector);
+}
+
+void Backend::setFirmwareCacheDir(const QString &dir) {
+    m_firmwareCacheDir = dir;
+}
+
+void Backend::setFirmwareManifestUrl(const QUrl &url) {
+    m_firmwareManifestUrl = url;
+}
+
+void Backend::setHttpGetter(std::function<void(const QUrl &, std::function<void(const QByteArray &, const QString &)>)> getter) {
+    m_httpGetter = std::move(getter);
 }

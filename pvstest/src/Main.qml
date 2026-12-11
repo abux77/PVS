@@ -38,6 +38,7 @@ ApplicationWindow {
     Shortcut { sequence: "Q"; context: Qt.ApplicationShortcut; onActivated: { if (!backend.flashing) Qt.quit() } }
     Shortcut { sequence: "Space"; context: Qt.ApplicationShortcut; onActivated: backend.runAutoChecks() }
     Shortcut { sequence: "F"; context: Qt.ApplicationShortcut; onActivated: { if (backend.canFlash) backend.flashFirmware() } }
+    Shortcut { sequence: "U"; context: Qt.ApplicationShortcut; onActivated: { if (!backend.flashing && !backend.firmwareFetching) backend.fetchLatestFirmware() } }
     Shortcut { sequence: "O"; context: Qt.ApplicationShortcut; onActivated: { if (!backend.flashing) backend.chooseFirmwareFile() } }
     Shortcut { sequence: "M"; context: Qt.ApplicationShortcut; onActivated: backend.runMidiCcTest() }
     Shortcut { sequence: "N"; context: Qt.ApplicationShortcut; onActivated: backend.sendMidiNote() }
@@ -789,12 +790,15 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 elide: Text.ElideRight
                                 font.pixelSize: 12
-                                color: backend.flashState === "pass" ? win.passColor
+                                color: backend.firmwareFetching ? theme.accent
+                                     : backend.flashState === "pass" ? win.passColor
                                      : backend.flashState === "fail" ? win.failColor
                                      : backend.flashing ? theme.accent
                                      : backend.bootselDetected ? win.warnColor
                                      : win.mutedText
                                 text: {
+                                    if (backend.firmwareFetching && backend.firmwareFetchStatus.length > 0)
+                                        return backend.firmwareFetchStatus
                                     if (backend.flashStatus.length > 0)
                                         return backend.flashStatus
                                     if (backend.bootselDetected)
@@ -807,13 +811,16 @@ ApplicationWindow {
                         }
 
                         StatusPill {
-                            kind: backend.flashState === "pass" ? "pass"
+                            kind: backend.firmwareFetching ? "accent"
+                                : backend.flashState === "pass" ? "pass"
                                 : backend.flashState === "fail" ? "fail"
                                 : backend.flashing ? "accent"
                                 : backend.bootselDetected ? "warn"
                                 : "neutral"
                             label: {
                                 void translator.language
+                                if (backend.firmwareFetching)
+                                    return qsTr("Fetching…")
                                 if (backend.flashing)
                                     return qsTr("Flashing %1%").arg(Math.round(backend.flashProgress * 100).toLocaleString(Qt.locale(), 'f', 0))
                                 if (backend.flashState === "pass")
@@ -824,6 +831,12 @@ ApplicationWindow {
                                     return qsTr("BOOTSEL")
                                 return backend.canFlash ? qsTr("Ready") : qsTr("Waiting")
                             }
+                        }
+
+                        ActionButton {
+                            text: backend.firmwareFetching ? qsTr("Fetching…") : qsTr("Fetch Latest")
+                            enabled: !backend.flashing && !backend.firmwareFetching
+                            onClicked: backend.fetchLatestFirmware()
                         }
 
                         ActionButton {
@@ -968,6 +981,7 @@ ApplicationWindow {
                         model: [
                             { key: "Space", desc: qsTr("Run automated OLED and USB MIDI checks") },
                             { key: "F", desc: qsTr("Flash selected UF2 firmware to connected PVS or BOOTSEL Pico") },
+                            { key: "U", desc: qsTr("Fetch latest firmware release from GitHub") },
                             { key: "O", desc: qsTr("Choose a firmware .uf2 file") },
                             { key: "M", desc: qsTr("Run USB MIDI CC round-trip test") },
                             { key: "N", desc: qsTr("Send USB MIDI Note 36 (triggers Phrase 1)") },

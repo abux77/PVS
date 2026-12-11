@@ -1,0 +1,163 @@
+name: Build and publish firmware
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'CMakeLists.txt'
+      - 'pico_sdk_import.cmake'
+      - 'cmake/**'
+      - 'src/**'
+      - 'include/**'
+      - 'data/**'
+      - 'third_party/**'
+      - 'tools/**'
+      - '.github/workflows/firmware.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: firmware-release
+  cancel-in-progress: false
+
+jobs:
+  build-firmware:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install ARM toolchain and build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build python3 build-essential pkg-config libusb-1.0-0-dev \
+            gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib
+
+      - name: Cache Pico SDK 2.3.1
+        id: cache-pico-sdk
+        uses: actions/cache@v4
+        with:
+          path: /tmp/pico-sdk
+          key: pico-sdk-2.3.1-tinyusb-v1
+
+      - name: Fetch Pico SDK 2.3.1
+        if: steps.cache-pico-sdk.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch 2.3.1 https://github.com/raspberrypi/pico-sdk.git /tmp/pico-sdk
+          git -C /tmp/pico-sdk submodule update --init --depth 1 lib/tinyusb
+
+      - name: Build Pico (RP2040) and Pico 2 (RP2350) firmware
+        env:
+          PICO_SDK_PATH: /tmp/pico-sdk
+        run: |
+          BUILD_NUM="$(git rev-list --count HEAD)"
+          echo "PVS_BUILD_NUMBER=${BUILD_NUM}" >> "$GITHUB_ENV"
+          export PVS_BUILD_NUMBER="${BUILD_NUM}"
+
+          cmake -S . -B build-pico -G Ninja \
+            -DPICO_BOARD=pico \
+            -DPICOTOOL_FETCH_FROM_GIT_PATH=/tmp/picotool-src
+          cmake --build build-pico
+
+          cmake -S . -B build-pico2 -G Ninja \
+            -DPICO_BOARD=pico2 \
+            -DPICOTOOL_FETCH_FROM_GIT_PATH=/tmp/picotool-src
+          cmake --build build-pico2
+
+      - name: Package UF2 images and manifest
+        run: |
+          mkdir -p dist
+          cp build-pico/pvs.uf2 dist/pvs-pico.uf2
+          cp build-pico2/pvs.uf2 dist/pvs-pico2.uf2
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import struct
+          import subprocess
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          commit = os.environ["GITHUB_SHA"]
+          short_commit = commit[:7]
+          build_number = int(os.environ["PVS_BUILD_NUMBER"])
+          commit_subject = subprocess.check_output(
+              ["git", "log", "-1", "--pretty=%s"], text=True
+          ).strip()
+
+          expected_families = {
+              "pico": {0xE48BFF56},
+              "pico2": {0xE48BFF59, 0xE48BFF5A, 0xE48BFF5B, 0xE48BFF57},
+          }
+
+          assets = {}
+          for board, filename in [("pico", "pvs-pico.uf2"), ("pico2", "pvs-pico2.uf2")]:
+              path = Path("dist") / filename
+              data = path.read_bytes()
+              assert len(data) >= 512 and len(data) % 512 == 0, f"Invalid UF2 size: {filename}"
+              m0, m1, flags, _, _, _, num_blocks, family = struct.unpack_from("<8I", data, 0)
+              mend, = struct.unpack_from("<I", data, 508)
+              assert (m0, m1, mend) == (0x0A324655, 0x9E5D5157, 0x0AB16F30), f"Bad UF2 magic: {filename}"
+              assert num_blocks * 512 == len(data), f"Block count mismatch: {filename}"
+              if flags & 0x2000:
+                  assert family in expected_families[board], f"Unexpected family 0x{family:08X} for {board}"
+              assets[board] = {
+                  "filename": filename,
+                  "url": f"https://github.com/{repo}/releases/download/latest/{filename}",
+                  "size": len(data),
+                  "sha256": hashlib.sha256(data).hexdigest(),
+              }
+
+          manifest = {
+              "schema_version": 1,
+              "repo": repo,
+              "tag": "latest",
+              "build_number": build_number,
+              "commit": commit,
+              "short_commit": short_commit,
+              "commit_subject": commit_subject,
+              "built_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "assets": assets,
+          }
+          Path("dist/firmware-manifest.json").write_text(
+              json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+          )
+          print(json.dumps(manifest, indent=2))
+          PY
+
+      - name: Update rolling latest GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          COMMIT_SUBJECT="$(git log -1 --pretty=%s)"
+          TITLE="PVS Firmware Build ${PVS_BUILD_NUMBER} (${SHORT_SHA})"
+          NOTES="$(cat <<EOF
+          Automated firmware build from \`main\` commit \`${SHORT_SHA}\` (${COMMIT_SUBJECT}).
+
+          - **Raspberry Pi Pico (RP2040):** \`pvs-pico.uf2\`
+          - **Raspberry Pi Pico 2 (RP2350):** \`pvs-pico2.uf2\`
+          - **Manifest:** \`firmware-manifest.json\` (used by \`pvstest\` auto-fetch)
+          EOF
+          )"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f latest "$GITHUB_SHA"
+          git push -f origin refs/tags/latest
+
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest \
+              dist/pvs-pico.uf2 dist/pvs-pico2.uf2 dist/firmware-manifest.json \
+              --clobber
+            gh release edit latest --title "$TITLE" --notes "$NOTES" --latest
+          else
+            gh release create latest \
+              dist/pvs-pico.uf2 dist/pvs-pico2.uf2 dist/firmware-manifest.json \
+              --title "$TITLE" --notes "$NOTES" --latest
+          fi

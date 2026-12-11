@@ -1,5 +1,8 @@
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -389,6 +392,90 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(backend.flashStatus().contains("Verifying"), 3000);
         backend.processSerialLine("Firmware build: 30 (2026-12-09 23:12:20 UTC)");
         QCOMPARE(backend.flashState(), QString("pass"));
+    }
+
+    void fetchesCachesSwitchesBoardsAndRejectsCorruptGithubFirmware() {
+        QTemporaryDir cacheDir;
+        const QByteArray picoUf2 = makeFakeUf2(3, 0xE48BFF56u);
+        const QByteArray pico2Uf2 = makeFakeUf2(4, 0xE48BFF59u);
+        const QString picoSha = QString::fromLatin1(
+            QCryptographicHash::hash(picoUf2, QCryptographicHash::Sha256).toHex());
+        const QString pico2Sha = QString::fromLatin1(
+            QCryptographicHash::hash(pico2Uf2, QCryptographicHash::Sha256).toHex());
+
+        const QUrl manifestUrl("https://example.test/latest/firmware-manifest.json");
+        const QUrl picoUrl("https://example.test/latest/pvs-pico.uf2");
+        const QUrl pico2Url("https://example.test/latest/pvs-pico2.uf2");
+
+        auto makeManifest = [&](int buildNum, const QString &commit, const QString &pSha, const QString &p2Sha) {
+            QJsonObject picoObj{
+                {"filename", "pvs-pico.uf2"},
+                {"url", picoUrl.toString()},
+                {"size", picoUf2.size()},
+                {"sha256", pSha}
+            };
+            QJsonObject pico2Obj{
+                {"filename", "pvs-pico2.uf2"},
+                {"url", pico2Url.toString()},
+                {"size", pico2Uf2.size()},
+                {"sha256", p2Sha}
+            };
+            QJsonObject root{
+                {"schema_version", 1},
+                {"build_number", buildNum},
+                {"short_commit", commit},
+                {"assets", QJsonObject{{"pico", picoObj}, {"pico2", pico2Obj}}}
+            };
+            return QJsonDocument(root).toJson();
+        };
+
+        QByteArray manifestBytes = makeManifest(42, "abc1234", picoSha, pico2Sha);
+        int uf2DownloadCount = 0;
+
+        Backend backend(false);
+        backend.setFirmwareCacheDir(cacheDir.path());
+        backend.setFirmwareManifestUrl(manifestUrl);
+        backend.setHttpGetter([&](const QUrl &url, std::function<void(const QByteArray &, const QString &)> cb) {
+            if (url == manifestUrl) {
+                cb(manifestBytes, {});
+            } else if (url == picoUrl) {
+                ++uf2DownloadCount;
+                cb(picoUf2, {});
+            } else if (url == pico2Url) {
+                ++uf2DownloadCount;
+                cb(pico2Uf2, {});
+            } else {
+                cb({}, "404");
+            }
+        });
+
+        backend.fetchLatestFirmware();
+        QVERIFY(!backend.firmwareFetching());
+        QVERIFY(backend.firmwareFileValid());
+        QCOMPARE(uf2DownloadCount, 2);
+        QCOMPARE(backend.firmwareFileName(), QString("pvs-pico.uf2"));
+        QVERIFY(backend.firmwareFileSummary().contains("GitHub Build 42 (abc1234)"));
+        QVERIFY(backend.firmwareFileSummary().contains("RP2040"));
+
+        // Second fetch with identical SHA-256 reuses cache with zero UF2 downloads.
+        backend.fetchLatestFirmware();
+        QCOMPARE(uf2DownloadCount, 2);
+        QVERIFY(backend.flashStatus().contains("up to date", Qt::CaseInsensitive));
+
+        // Connecting a Pico 2 automatically switches to the cached RP2350 image.
+        backend.setConnectedForTest(true);
+        backend.processSerialLine("Board:pico2 CPU:150MHz");
+        QCOMPARE(backend.firmwareFileName(), QString("pvs-pico2.uf2"));
+        QVERIFY(backend.firmwareFileSummary().contains("RP2350"));
+
+        // Corrupt download (SHA-256 mismatch) fails cleanly and preserves existing valid cache.
+        manifestBytes = makeManifest(43, "def5678", QString(64, '0'), pico2Sha);
+        backend.fetchLatestFirmware();
+        QCOMPARE(backend.flashState(), QString("fail"));
+        QVERIFY(backend.flashStatus().contains("Checksum", Qt::CaseInsensitive));
+        QFile cachedPico(cacheDir.filePath("pvs-pico.uf2"));
+        QVERIFY(cachedPico.open(QIODevice::ReadOnly));
+        QCOMPARE(cachedPico.readAll(), picoUf2);
     }
 
 private:
