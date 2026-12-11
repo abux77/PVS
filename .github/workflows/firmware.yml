@@ -116,7 +116,15 @@ jobs:
                       declared_by_family[fam] = num_blocks
                   seen_by_family[fam] = seen_by_family.get(fam, 0) + 1
               for fam, count in seen_by_family.items():
-                  assert count == declared_by_family[fam], f"Block count mismatch for family 0x{fam:08X} in {filename}: {count} != {declared_by_family[fam]}"
+                  if fam == 0xE48BFF57:
+                      # RP2350-E10 workaround intentionally emits 1 ABSOLUTE block with num_blocks=2.
+                      assert 1 <= count <= declared_by_family[fam], (
+                          f"Invalid ABSOLUTE block count in {filename}: {count} vs {declared_by_family[fam]}"
+                      )
+                  else:
+                      assert count == declared_by_family[fam], (
+                          f"Block count mismatch for family 0x{fam:08X} in {filename}: {count} != {declared_by_family[fam]}"
+                      )
               assert any(fam in expected_families[board] for fam in seen_by_family), (
                   f"Expected family for {board} not found in {filename}; saw {[hex(f) for f in seen_by_family]}"
               )

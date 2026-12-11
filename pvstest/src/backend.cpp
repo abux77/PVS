@@ -378,7 +378,13 @@ bool Backend::validateUf2File(const QString &path, Uf2Info *infoOut, QString *er
     // Prefer a concrete MCU family (RP2040 / RP2350) over RP2350-E10 ABSOLUTE/DATA preamble blocks.
     uint32_t primaryFamily = 0;
     for (const FamilyCount &fc : families) {
-        if (fc.seen != fc.declared) {
+        if (fc.familyId == kFamilyAbsolute) {
+            // RP2350-E10 errata workaround emits a single ABSOLUTE block with numBlocks=2.
+            if (fc.seen == 0 || fc.seen > fc.declared) {
+                if (errorOut) *errorOut = tr("UF2 block count does not match file size");
+                return false;
+            }
+        } else if (fc.seen != fc.declared) {
             if (errorOut) *errorOut = tr("UF2 block count does not match file size");
             return false;
         }
