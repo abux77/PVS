@@ -490,10 +490,28 @@ static void test_locks(void) {
     pvs_controls_read(&ctrl); assert(ctrl.mode == 0);
     lock_short(11, 2); lock_short(12, 2);
     assert(disk_locks[0][1].flags == (LOCK_DELAY | LOCK_DELAY_FX));
+    /* Hold A + phrase locks all four Voice parameters (Speed/Pitch + Mouth/Throat). */
+    pvs_midi_cc(20, 40); pvs_midi_cc(21, 90); pvs_midi_cc(22, 100); pvs_midi_cc(23, 25);
+    pvs_controls_t vstate; pvs_controls_read(&vstate);
+    lock_short(13, 3);
+    assert(disk_locks[0][2].flags == (LOCK_PITCH | LOCK_VOICE));
+    assert(disk_locks[0][2].voice.speed == vstate.voice.speed &&
+           disk_locks[0][2].voice.pitch == vstate.voice.pitch &&
+           disk_locks[0][2].voice.mouth == vstate.voice.mouth &&
+           disk_locks[0][2].voice.throat == vstate.voice.throat);
+    pvs_midi_cc(20, 10); pvs_midi_cc(21, 10); pvs_midi_cc(22, 10); pvs_midi_cc(23, 10);
+    clear_spoken(); tap(3);
+    assert(spoken[0].voice.speed == vstate.voice.speed &&
+           spoken[0].voice.pitch == vstate.voice.pitch &&
+           spoken[0].voice.mouth == vstate.voice.mouth &&
+           spoken[0].voice.throat == vstate.voice.throat);
+    /* Long-hold A + phrase clears both Speed/Pitch and Mouth/Throat locks. */
+    press(13); press(3); tick(2000); release(3); release(13);
+    assert(disk_locks[0][2].flags == 0);
     press(16); press(14); assert(disk_locks[0][0].flags == 0 && disk_locks[0][1].flags == 0);
     release(14); release(16);
     pair(0, 0, 0, 0); pair(2, 0, 0, 0);
-    assert(lock_writes == 11);
+    assert(lock_writes == 13);
 }
 
 static void test_locked_sample(void) {
@@ -1068,7 +1086,7 @@ static void test_phrase_metadata(void) {
         assert(phrase.kind==(key==1?'P':'S')&&!phrase.locks);
     }
     lock_short(13,3);pvs_bank_read(&after);assert(after.revision>before.revision);
-    assert(pvs_phrase_chunk(2,0,&phrase)&&phrase.locks==LOCK_VOICE);
+    assert(pvs_phrase_chunk(2,0,&phrase)&&phrase.locks==(LOCK_VOICE|LOCK_PITCH));
     before=after;press(13);press(3);tick(2000);release(3);release(13);
     pvs_bank_read(&after);assert(after.revision>before.revision);
     assert(pvs_phrase_chunk(2,0,&phrase)&&!phrase.locks);

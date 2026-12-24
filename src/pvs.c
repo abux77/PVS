@@ -856,7 +856,7 @@ static void store_preset(unsigned slot) {
 
 static const char *group_name(uint8_t group) {
     return group == LOCK_PITCH ? "PITCH" :
-           group == LOCK_VOICE ? "VOICE" :
+           group == (LOCK_VOICE | LOCK_PITCH) || group == LOCK_VOICE ? "VOICE" :
            group == LOCK_SAMPLE ? "SAMPLE" :
            group == LOCK_DELAY ? "DELAY" : "DELAY FX";
 }
@@ -871,19 +871,23 @@ static void store_lock(void) {
         lock->delay_mix = delay_mix;
         lock->delay_bits = delay_bits;
     }
-    if (lock_group == LOCK_PITCH) {
+    if (lock_group & LOCK_PITCH) {
         lock->voice.speed = voice.speed;
         lock->voice.pitch = voice.pitch;
-    } else if (lock_group == LOCK_VOICE) {
+    }
+    if (lock_group & LOCK_VOICE) {
         lock->voice.mouth = voice.mouth;
         lock->voice.throat = voice.throat;
-    } else if (lock_group == LOCK_SAMPLE) {
+    }
+    if (lock_group & LOCK_SAMPLE) {
         lock->voice.sample_rate = voice.sample_rate;
         lock->voice.bit_depth = voice.bit_depth;
-    } else if (lock_group == LOCK_DELAY) {
+    }
+    if (lock_group & LOCK_DELAY) {
         lock->delay_ms = delay_ms;
         lock->delay_feedback = delay_feedback;
-    } else {
+    }
+    if (lock_group & LOCK_DELAY_FX) {
         lock->delay_mix = delay_mix;
         lock->delay_bits = delay_bits;
     }
@@ -1133,7 +1137,7 @@ void pvs_task(void) {
             modifier_used[modifier] = true;
             lock_group = modifier == MOD_SAMPLE ? LOCK_SAMPLE :
                          modifier == MOD_PITCH ? LOCK_PITCH :
-                         modifier == MOD_VOICE ? LOCK_VOICE :
+                         modifier == MOD_VOICE ? (uint8_t)(LOCK_VOICE | LOCK_PITCH) :
                          modifier == MOD_DELAY ? LOCK_DELAY : LOCK_DELAY_FX;
             lock_button = (int)button;
             lock_started = now;

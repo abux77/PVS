@@ -72,7 +72,7 @@ The keypad uses the printed labels shown below:
 | Hold D + keys 1–9, 0 (release <2 s) | Recall preset, speak confirmation |
 | Hold D + keys 1–9, 0 (hold ≥2 s) | Store current voice to preset, speak confirmation |
 | Tap C | Toggle chromatic mode: keys 1–9, 0 replay the last phrase at C–A |
-| Hold A/B/C/*/# + phrase, release phrase | Store voice/sample/pitch/delay/delay FX lock |
+| Hold A/B/C/*/# + phrase, release phrase | Store voice (all 4: speed/pitch/mouth/throat) / sample / pitch (speed/pitch) / delay / delay FX lock |
 | Hold that phrase ≥2 s | Clear that lock group |
 | Hold D, press B | Immediately clear all locks in this bank |
 
