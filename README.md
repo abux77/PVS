@@ -64,15 +64,15 @@ The keypad uses the printed labels shown below:
 | keys 1–9, 0 | Speak the assigned phrase |
 | Tap A | Cycle Voice pages (heading `VOICE`): Speed / Pitch ↔ Mouth / Throat |
 | Tap B | Toggle Sample mode: pot 1 rate (direction reversed), pot 2 bit depth |
-| Press * | Toggle Delay mode: pot 1 time (0–1000 ms, 0 = off), pot 2 low-pass feedback (0–120%, self-oscillates above 100%) |
-| Press # | Toggle Delay FX mode: pot 1 delay mix (0–100%), pot 2 delay bit depth (1–8 bit) |
+| Tap * | Toggle Delay mode: pot 1 time (0–1000 ms, 0 = off), pot 2 low-pass feedback (0–120%, self-oscillates above 100%) |
+| Tap # | Toggle Delay FX mode: pot 1 delay mix (0–100%), pot 2 delay bit depth (1–8 bit) |
 | Press A + D together | Stop speech and mount the USB editing drive; eject to resume |
 | Press a phrase key during playback | Stop the current phrase and start the selected phrase from the beginning |
 | Tap D | Enter or exit Bank Mode (compact OLED phrase list: keys 1–9, 0 load banks 1–10; pot 2 scrolls rows; pot 1 pans long phrases) |
 | Hold D + keys 1–9, 0 (release <2 s) | Recall preset, speak confirmation |
 | Hold D + keys 1–9, 0 (hold ≥2 s) | Store current voice to preset, speak confirmation |
 | Tap C | Toggle chromatic mode: keys 1–9, 0 replay the last phrase at C–A |
-| Hold B/C/A + phrase, release phrase | Store sample/pitch/voice lock |
+| Hold A/B/C/*/# + phrase, release phrase | Store voice/sample/pitch/delay/delay FX lock |
 | Hold that phrase ≥2 s | Clear that lock group |
 | Hold D, press B | Immediately clear all locks in this bank |
 
@@ -114,8 +114,8 @@ the reserved PVS volume and destroys its previous files.
   `P:AY4 AEM AH ROH4BOWLAORD` for phonemes; `#` lines are comments.
 - `presets.txt`: `preset,speed,pitch,mouth,throat,sample_rate,bit_depth,delay_ms,delay_feedback,delay_mix,delay_bits` (6- and 7-column legacy rows still load with delay off).
 - `locks_1.txt` … `locks_10.txt`:
-  `phrase,flags,speed,pitch,mouth,throat,sample_rate,bit_depth`.
-  Flags are pitch/speed `1`, voice `2`, sample `4`; combine them by addition.
+  `phrase,flags,speed,pitch,mouth,throat,sample_rate,bit_depth,delay_ms,delay_feedback,delay_mix,delay_bits`.
+  Flags are pitch/speed `1`, voice `2`, sample `4`, delay `8`, delay FX `16`; combine them by addition.
 - `startup_state.txt`: `bank,preset`; preset `0` means no startup recall.
 
 Missing lock files mean no locks. Numeric input and phrase lengths are checked;

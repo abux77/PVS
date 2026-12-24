@@ -108,12 +108,28 @@ bool storage_parse_preset(char *line, unsigned *slot, pvs_preset_t *out) {
 }
 
 bool storage_parse_lock(char *line, unsigned *slot, phrase_lock_t *out) {
-    long v[7];
+    long v[11];
     char *fields;
     if (!line || !slot || !out || !key_column(line, slot, &fields)) return false;
-    if (csv_numbers(fields, v, 7) != 7) return false;
-    unsigned flags = (unsigned long)v[0] & (LOCK_PITCH | LOCK_VOICE | LOCK_SAMPLE);
+    unsigned count = csv_numbers(fields, v, 11);
+    if (count != 7 && count != 11) return false;
+    unsigned allowed = count == 11 ? LOCK_ALL_MASK : (LOCK_PITCH | LOCK_VOICE | LOCK_SAMPLE);
+    unsigned flags = (unsigned long)v[0] & allowed;
     if (!flags || !parse_voice(v + 1, v[6], &out->voice)) return false;
+    if (count == 11) {
+        if (v[7] < 0 || v[7] > (long)AUDIO_DELAY_MAX_MS ||
+            v[8] < 0 || v[8] > (long)AUDIO_DELAY_MAX_FEEDBACK ||
+            v[9] < 0 || v[9] > 100) return false;
+        out->delay_ms = (uint16_t)v[7];
+        out->delay_feedback = (uint8_t)v[8];
+        out->delay_mix = (uint8_t)v[9];
+        out->delay_bits = (uint8_t)(v[10] < 1 ? 1 : v[10] > 8 ? 8 : v[10]);
+    } else {
+        out->delay_ms = 0u;
+        out->delay_feedback = AUDIO_DELAY_DEFAULT_FEEDBACK;
+        out->delay_mix = AUDIO_DELAY_DEFAULT_MIX;
+        out->delay_bits = AUDIO_DELAY_DEFAULT_BITS;
+    }
     out->flags = (uint8_t)flags;
     return true;
 }

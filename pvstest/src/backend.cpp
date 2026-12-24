@@ -2098,7 +2098,7 @@ void Backend::handleEventLine(const QString &line) {
     }
 
     // Parameter lock combo press: "VOICE LOCK key 4: release stores; hold2s clears"
-    static const QRegularExpression lockRe(R"(^(VOICE|SAMPLE|PITCH) LOCK key ([1-9*0#]):)");
+    static const QRegularExpression lockRe(R"(^(VOICE|SAMPLE|PITCH|DELAY FX|DELAY) LOCK key ([1-9*0#]):)");
     if (const auto m = lockRe.match(line); m.hasMatch()) {
         const QChar label = m.captured(2).at(0);
         markKeyPressed(logicalIndexFromLabel(label), tr("Key %1 · %2 lock").arg(label, m.captured(1)));

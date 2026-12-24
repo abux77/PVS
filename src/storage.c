@@ -365,14 +365,17 @@ bool storage_save_locks(unsigned bank, const phrase_lock_t locks[PVS_PHRASE_KEYS
     if (!locks || bank < 1 || bank > PVS_PHRASE_KEYS) return false;
     char name[32], text[1024];
     snprintf(name, sizeof(name), "locks_%u.txt", bank);
-    int used = snprintf(text, sizeof(text), "# key,flags,speed,pitch,mouth,throat,sample_rate,bit_depth\n");
+    int used = snprintf(text, sizeof(text),
+                        "# key,flags,speed,pitch,mouth,throat,sample_rate,bit_depth,delay_ms,delay_feedback,delay_mix,delay_bits\n");
     for (unsigned i = 0; i < PVS_PHRASE_KEYS; ++i) {
         if (!locks[i].flags) continue;
         const sam_voice_t *v = &locks[i].voice;
         int n = snprintf(text + used, sizeof(text) - (size_t)used,
-                         "%c,%u,%u,%u,%u,%u,%lu,%u\n", keypad_label(i), locks[i].flags,
+                         "%c,%u,%u,%u,%u,%u,%lu,%u,%u,%u,%u,%u\n", keypad_label(i), locks[i].flags,
                          v->speed, v->pitch, v->mouth, v->throat,
-                         (unsigned long)v->sample_rate, v->bit_depth);
+                         (unsigned long)v->sample_rate, v->bit_depth,
+                         (unsigned)locks[i].delay_ms, (unsigned)locks[i].delay_feedback,
+                         (unsigned)locks[i].delay_mix, (unsigned)locks[i].delay_bits);
         if (n < 0 || n >= (int)sizeof(text) - used) return false;
         used += n;
     }

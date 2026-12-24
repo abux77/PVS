@@ -71,7 +71,7 @@ function renderPhraseButtons(){
     kindEl.textContent=!phrase?'—':phrase.kind==='P'?'PHONETIC':phrase.kind==='S'?'TEXT':'EMPTY';
     textEl.textContent=phrase?.text||(phrase?.kind==='E'?'Unassigned':'Waiting for PVS…');
     locksEl.replaceChildren();
-    for(const [bit,name] of [[1,'SPEED / PITCH'],[2,'MOUTH / THROAT'],[4,'RATE / BITS']]){
+    for(const [bit,name] of [[1,'SPEED / PITCH'],[2,'MOUTH / THROAT'],[4,'RATE / BITS'],[8,'DELAY'],[16,'DELAY FX']]){
       if(!(phrase?.locks&bit))continue;
       const badge=document.createElement('span');badge.className='lock-badge';badge.textContent=`LOCK · ${name}`;locksEl.append(badge);
     }

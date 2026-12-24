@@ -80,9 +80,6 @@ void oled_notice(const char *top, const char *middle) {
     inverted = true;
     if (!online) bump_display_revision();
 }
-void oled_show(const char *mode, const char *pot1, const char *pot2) {
-    oled_message(mode,pot2,pot1);
-}
 static void set_pixel(unsigned x, unsigned y, bool on) {
     if (x >= 128u || y >= 64u) return;
     uint8_t mask = (uint8_t)(1u << (y & 7u));
@@ -102,6 +99,33 @@ static void draw_small_text(unsigned x, unsigned y, const char *text, unsigned m
     if (!text) return;
     for (unsigned i = 0; i < max_chars && text[i]; ++i)
         draw_small_char(x + i * 6u, y, (unsigned char)text[i], on);
+}
+static void draw_lock_icon(unsigned x, unsigned y, bool on) {
+    /* 7x9 padlock icon: rounded shackle (rows 0..3) + body with keyhole (rows 4..8). */
+    static const uint8_t rows[9] = {
+        0x1cu, 0x22u, 0x22u, 0x22u, 0x7fu, 0x77u, 0x77u, 0x7fu, 0x7fu
+    };
+    for (unsigned row = 0; row < 9u; ++row)
+        for (unsigned col = 0; col < 7u; ++col)
+            if (rows[row] & (1u << (6u - col))) set_pixel(x + col, y + row, on);
+}
+void oled_show(const char *mode, const char *pot1, const char *pot2) {
+    oled_message(mode,pot2,pot1);
+}
+void oled_show_locked(const char *mode, const char *pot1, const char *pot2) {
+    if (splash_active) return;
+    inverted = false;
+    memset(frame, 0, sizeof frame);
+    /* Inverted 13px top banner (y=0..12) with mode title, padlock icon, and LOCKED. */
+    memset(frame, 0xff, 128u);
+    for (unsigned x = 0; x < 128u; ++x) frame[128u + x] = 0x1fu;
+    draw_small_text(3u, 3u, mode, 10u, false);
+    draw_lock_icon(79u, 2u, false);
+    draw_small_text(90u, 3u, "LOCKED", 6u, false);
+    draw_line(24, pot2);
+    draw_line(46, pot1);
+    frame_dirty = true;
+    if (!online) bump_display_revision();
 }
 void oled_bank_list(unsigned bank, const char *const lines[10], unsigned count,
                     unsigned scroll_row, unsigned scroll_col) {

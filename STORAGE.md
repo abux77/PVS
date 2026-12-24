@@ -41,12 +41,12 @@ on core 0 only after audio stops; core 1 is unused.
 | --- | --- |
 | `phrases_1.txt` … `phrases_10.txt` | One phrase per nonempty, noncomment line. `S:` means text, `P:` means SAM phonemes; an unprefixed line is text. Prefixes ignore case. |
 | `presets.txt` | `key,speed,pitch,mouth,throat,sample_rate,bit_depth,delay_ms,delay_feedback,delay_mix,delay_bits` |
-| `locks_1.txt` … `locks_10.txt` | `key,flags,speed,pitch,mouth,throat,sample_rate,bit_depth` |
+| `locks_1.txt` … `locks_10.txt` | `key,flags,speed,pitch,mouth,throat,sample_rate,bit_depth,delay_ms,delay_feedback,delay_mix,delay_bits` |
 | `startup_state.txt` | `bank,last_recalled_preset` |
 
 Preset and phrase keys are 1–9 and 0 (10 slots; `*` and `#` are dedicated Delay and Delay FX keys). Legacy numeric `10`
 is accepted as an alias for `0`. Bank filenames are numbered 1–10. Lock flags are 1 for speed/pitch, 2 for
-mouth/throat, and 4 for sample rate/bit depth; add flags to combine groups.
+mouth/throat, 4 for sample rate/bit depth, 8 for delay time/feedback, and 16 for delay mix/bits; add flags to combine groups (legacy 8-column lock files still load).
 Missing lock files mean no locks. Blank lines and lines beginning with `#` are
 ignored. Whitespace and CRLF line endings are accepted.
 

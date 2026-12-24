@@ -83,8 +83,14 @@ static void parsers(void) {
         assert(!storage_parse_preset(mutable_line(bad[i]), &slot, &parsed));
     phrase_lock_t lock;
     assert(storage_parse_lock(mutable_line("3,15,72,96,128,128,22050,3"), &slot, &lock));
-    assert(slot == 2 && lock.flags == 7 && lock.voice.bit_depth == 3);
+    assert(slot == 2 && lock.flags == 7 && lock.voice.bit_depth == 3 && lock.delay_ms == 0);
     assert(!storage_parse_lock(mutable_line("3,8,72,96,128,128,22050,3"), &slot, &lock));
+    assert(storage_parse_lock(mutable_line("4,31,72,96,128,128,22050,6,420,115,80,3"), &slot, &lock));
+    assert(slot == 3 && lock.flags == 31 && lock.delay_ms == 420 &&
+           lock.delay_feedback == 115 && lock.delay_mix == 80 && lock.delay_bits == 3);
+    assert(!storage_parse_lock(mutable_line("4,24,72,96,128,128,22050,6,1001,50,50,8"), &slot, &lock));
+    assert(!storage_parse_lock(mutable_line("4,24,72,96,128,128,22050,6,200,121,50,8"), &slot, &lock));
+    assert(!storage_parse_lock(mutable_line("4,24,72,96,128,128,22050,6,200,50,101,8"), &slot, &lock));
     assert(storage_parse_lock(mutable_line("0,7,72,96,128,128,22050,8"), &slot, &lock) && slot == 9);
     assert(storage_parse_preset(mutable_line("0,72,96,128,128,22050,8"), &slot, &parsed) && slot == 9);
     assert(!storage_parse_lock(mutable_line("*,7,72,96,128,128,22050,8"), &slot, &lock));
@@ -156,11 +162,17 @@ int main(void) {
     assert(storage_load_locks(7, locks));
     assert(locks[4].flags == 5 && locks[4].voice.bit_depth == 2 && !locks[0].flags);
     assert(storage_load_locks(1, locks) && !locks[0].flags && !locks[4].flags);
-    locks[9].flags = LOCK_SAMPLE;
+    locks[9].flags = LOCK_SAMPLE | LOCK_DELAY | LOCK_DELAY_FX;
     locks[9].voice = presets[0].voice;
+    locks[9].delay_ms = 310;
+    locks[9].delay_feedback = 95;
+    locks[9].delay_mix = 70;
+    locks[9].delay_bits = 2;
     assert(storage_save_locks(8, locks));
     assert(storage_load_locks(8, locks));
-    assert(locks[9].flags == LOCK_SAMPLE && locks[9].voice.pitch == 117);
+    assert(locks[9].flags == (LOCK_SAMPLE | LOCK_DELAY | LOCK_DELAY_FX) && locks[9].voice.pitch == 117);
+    assert(locks[9].delay_ms == 310 && locks[9].delay_feedback == 95 &&
+           locks[9].delay_mix == 70 && locks[9].delay_bits == 2);
     assert(storage_save_startup(7, 1));
     unsigned start_bank, start_preset;
     assert(storage_load_startup(&start_bank, &start_preset));

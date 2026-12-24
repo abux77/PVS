@@ -364,7 +364,7 @@ ApplicationWindow {
                         }
 
                         Label {
-                            text: qsTr("Press every key on the 4×4 keypad. Mode keys (A–D) register on release.")
+                            text: qsTr("Press every key on the 4×4 keypad. Mode keys (A–D, *, #) register on release.")
                             font.pixelSize: 12
                             color: win.mutedText
                             wrapMode: Text.WordWrap

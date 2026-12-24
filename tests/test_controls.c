@@ -202,6 +202,7 @@ static void boot(void) {
 }
 uint64_t test_time_us;
 static char screen[3][32];
+static bool screen_locked;
 static bool bank_screen_active;
 static unsigned bank_screen_bank, bank_screen_count, bank_screen_row, bank_screen_col;
 static char bank_screen_first[64];
@@ -424,6 +425,17 @@ static void test_bank_browser(void) {
     assert(!strcmp(spoken[0].text, "bank2") && spoken[0].voice.speed == 60 && spoken[0].voice.pitch == 80);
 }
 
+static uint16_t seen_delay_ms;
+static uint8_t seen_delay_fb, seen_delay_mix, seen_delay_bits;
+static void capture_delay_during_word(unsigned word) {
+    if (word == 0) {
+        seen_delay_ms = rendered_delay_ms;
+        seen_delay_fb = rendered_delay_fb;
+        seen_delay_mix = rendered_delay_mix;
+        seen_delay_bits = rendered_delay_bits;
+    }
+}
+
 static void test_locks(void) {
     boot();
     lock_short(15, 1); assert(disk_locks[0][0].flags == LOCK_PITCH);
@@ -439,14 +451,53 @@ static void test_locks(void) {
     press(15); press(1); tick(1999); assert(disk_locks[0][0].flags == 7);
     tick(1); assert(disk_locks[0][0].flags == (LOCK_VOICE | LOCK_SAMPLE));
     release(1); release(15); assert(lock_writes == 4); /* No store on long-hold release. */
-    press(16); press(14); assert(disk_locks[0][0].flags == 0);
+    /* Verify * and # switch on button up (release), not on press, so they can be held for locks. */
+    pvs_controls_t ctrl;
+    press(11); pvs_controls_read(&ctrl); assert(ctrl.mode == 0);
+    release(11); pvs_controls_read(&ctrl); assert(ctrl.mode == 7);
+    tap(11); pvs_controls_read(&ctrl); assert(ctrl.mode == 0);
+    press(12); pvs_controls_read(&ctrl); assert(ctrl.mode == 0);
+    release(12); pvs_controls_read(&ctrl); assert(ctrl.mode == 8);
+    tap(12); pvs_controls_read(&ctrl); assert(ctrl.mode == 0);
+    /* Store Delay (*) and Delay FX (#) locks without switching mode. */
+    pvs_midi_cc(26, 64); pvs_midi_cc(27, 100); pvs_midi_cc(28, 80); pvs_midi_cc(29, 32);
+    uint16_t locked_ms = rendered_delay_ms;
+    uint8_t locked_fb = rendered_delay_fb, locked_mix = rendered_delay_mix, locked_bits = rendered_delay_bits;
+    lock_short(11, 1);
+    pvs_controls_read(&ctrl); assert(ctrl.mode == 0);
+    assert(disk_locks[0][0].flags == (LOCK_VOICE | LOCK_SAMPLE | LOCK_DELAY));
+    assert(disk_locks[0][0].delay_ms == locked_ms && disk_locks[0][0].delay_feedback == locked_fb);
+    lock_short(12, 1);
+    pvs_controls_read(&ctrl); assert(ctrl.mode == 0);
+    assert(disk_locks[0][0].flags == (LOCK_VOICE | LOCK_SAMPLE | LOCK_DELAY | LOCK_DELAY_FX));
+    assert(disk_locks[0][0].delay_mix == locked_mix && disk_locks[0][0].delay_bits == locked_bits);
+    /* Change global delay to different values; locked phrase 1 overrides during playback, then restores global. */
+    pvs_midi_cc(26, 0); pvs_midi_cc(27, 10); pvs_midi_cc(28, 20); pvs_midi_cc(29, 127);
+    assert(rendered_delay_ms == 0 && rendered_delay_bits == 8);
+    seen_delay_ms = 0; seen_delay_fb = seen_delay_mix = seen_delay_bits = 0;
+    during_word = capture_delay_during_word;
+    tap(1);
+    during_word = NULL;
+    assert(seen_delay_ms == locked_ms && seen_delay_fb == locked_fb &&
+           seen_delay_mix == locked_mix && seen_delay_bits == locked_bits);
+    assert(rendered_delay_ms == 0 && rendered_delay_bits == 8); /* Restored after phrase ends. */
+    /* Long-hold * + phrase clears Delay lock; long-hold # + phrase clears Delay FX lock. */
+    press(11); press(1); tick(2000); release(1); release(11);
+    assert(disk_locks[0][0].flags == (LOCK_VOICE | LOCK_SAMPLE | LOCK_DELAY_FX));
+    pvs_controls_read(&ctrl); assert(ctrl.mode == 0);
+    press(12); press(1); tick(2000); release(1); release(12);
+    assert(disk_locks[0][0].flags == (LOCK_VOICE | LOCK_SAMPLE));
+    pvs_controls_read(&ctrl); assert(ctrl.mode == 0);
+    lock_short(11, 2); lock_short(12, 2);
+    assert(disk_locks[0][1].flags == (LOCK_DELAY | LOCK_DELAY_FX));
+    press(16); press(14); assert(disk_locks[0][0].flags == 0 && disk_locks[0][1].flags == 0);
     release(14); release(16);
     pair(0, 0, 0, 0); pair(2, 0, 0, 0);
-    assert(lock_writes == 5);
+    assert(lock_writes == 11);
 }
 
 static void test_locked_sample(void) {
-    disk_locks[0][0] = (phrase_lock_t){LOCK_SAMPLE, {72, 96, 128, 128, 16000, 3}};
+    disk_locks[0][0] = (phrase_lock_t){.flags = LOCK_SAMPLE, .voice = {72, 96, 128, 128, 16000, 3}};
     boot(); tap(14);
     during_word = change_sample_during_first_word; tap(1);
     assert(spoken[0].voice.sample_rate == 16000 && spoken[0].voice.bit_depth == 3);
@@ -786,6 +837,59 @@ static void test_display_notices(void) {
     tick(4000); assert(!strcmp(screen[0],"USB EDIT"));
 }
 
+static bool saw_locked_delay, saw_unlocked_fx, saw_locked_fx;
+static void locked_display_during_word(unsigned word) {
+    if (word == 0) {
+        /* Started in DELAY mode with LOCK_DELAY: shows locked banner + locked values. */
+        assert(screen_locked && !strcmp(screen[0], "DELAY"));
+        assert(!strcmp(screen[1], "0320 MS") && !strcmp(screen[2], "FDBK 070%"));
+        saw_locked_delay = true;
+        /* Tap # mid-speech to switch into DELAY FX (unlocked) -> normal banner + global values. */
+        matrix_event.down = 0;
+        matrix_event.pressed = matrix_event.released = (1u << 11);
+    } else if (word == 1) {
+        assert(!screen_locked && !strcmp(screen[0], "DELAY FX"));
+        assert(!strcmp(screen[1], "MIX 050%") && !strcmp(screen[2], "DLY 8 BIT"));
+        saw_unlocked_fx = true;
+    }
+}
+static void locked_display_release_during_word(unsigned word) {
+    if (word == 0) {
+        assert(screen_locked && !strcmp(screen[0], "DELAY FX"));
+        assert(!strcmp(screen[1], "MIX 080%") && !strcmp(screen[2], "DLY 3 BIT"));
+        saw_locked_fx = true;
+    }
+}
+static void test_locked_display(void) {
+    disk_locks[0][0] = (phrase_lock_t){
+        .flags = LOCK_DELAY,
+        .voice = voice_values(72, 96, 128, 128, 22050, 8),
+        .delay_ms = 320, .delay_feedback = 70, .delay_mix = 50, .delay_bits = 8
+    };
+    disk_locks[0][1] = (phrase_lock_t){
+        .flags = LOCK_DELAY_FX,
+        .voice = voice_values(72, 96, 128, 128, 22050, 8),
+        .delay_ms = 0, .delay_feedback = 50, .delay_mix = 80, .delay_bits = 3
+    };
+    boot(); tick(3100);
+    /* Enter DELAY mode while idle -> unlocked with global values. */
+    tap(11); tick(60);
+    assert(!screen_locked && !strcmp(screen[0], "DELAY"));
+    assert(!strcmp(screen[1], "0000 MS") && !strcmp(screen[2], "FDBK 050%"));
+    /* Play phrase 1 (LOCK_DELAY): OLED locks immediately, then unlocks when switching to # mid-speech. */
+    during_word = locked_display_during_word;
+    tap(1);
+    during_word = NULL;
+    assert(saw_locked_delay && saw_unlocked_fx);
+    /* Play phrase 2 while already in DELAY FX mode -> locked banner with locked Mix/Bits, then unlocks when done. */
+    during_word = locked_display_release_during_word;
+    tap(2);
+    during_word = NULL;
+    assert(saw_locked_fx);
+    assert(!screen_locked && !strcmp(screen[0], "DELAY FX"));
+    assert(!strcmp(screen[1], "MIX 050%") && !strcmp(screen[2], "DLY 8 BIT"));
+}
+
 static void boot_during_word(unsigned word) {
     if (!word) {
         during_word = NULL;
@@ -1027,6 +1131,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "mode_switch_during_speech")) test_mode_switch_during_speech();
     else if (!strcmp(argv[1], "idle_display")) test_idle_display();
     else if (!strcmp(argv[1], "display_notices")) test_display_notices();
+    else if (!strcmp(argv[1], "locked_display")) test_locked_display();
     else assert(!"unknown scenario");
     printf("PASS %s\n", argv[1]);
     return 0;
@@ -1042,6 +1147,14 @@ bool oled_splash_active(void) { return false; }
 uint32_t oled_display_revision(void) { return 1u; }
 void oled_show(const char *mode, const char *p1, const char *p2) {
     bank_screen_active = false;
+    screen_locked = false;
+    snprintf(screen[0],32,"%s",mode);
+    snprintf(screen[1],32,"%s",p1);
+    snprintf(screen[2],32,"%s",p2);
+}
+void oled_show_locked(const char *mode, const char *p1, const char *p2) {
+    bank_screen_active = false;
+    screen_locked = true;
     snprintf(screen[0],32,"%s",mode);
     snprintf(screen[1],32,"%s",p1);
     snprintf(screen[2],32,"%s",p2);
@@ -1051,6 +1164,7 @@ void oled_print_status(void) {}
 
 void oled_message(const char *top, const char *middle, const char *bottom) {
     bank_screen_active = false;
+    screen_locked = false;
     snprintf(screen[0],32,"%s",top);
     snprintf(screen[1],32,"%s",middle);
     snprintf(screen[2],32,"%s",bottom);

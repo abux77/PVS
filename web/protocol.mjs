@@ -56,11 +56,11 @@ export function parseBank(line) {
   return {bank,revision,playing};
 }
 export function parsePhrase(line) {
-  const match=/^PVS PHRASE 1 (\d+) (\d+) (\d+) (\d+) (\d+) ([SPE]) ([0-7]) (-|[0-9a-f]+)$/.exec(line.trim());
+  const match=/^PVS PHRASE 1 (\d+) (\d+) (\d+) (\d+) (\d+) ([SPE]) (\d+) (-|[0-9a-f]+)$/.exec(line.trim());
   if(!match)return null;
   const [bank,revision,key,chunk,length]=match.slice(1,6).map(Number);
   const kind=match[6],locks=Number(match[7]),hex=match[8];
-  if(bank<1||bank>10||revision>0xffffffff||key>9||chunk>7||length>383)return null;
+  if(bank<1||bank>10||revision>0xffffffff||key>9||chunk>7||length>383||locks>31)return null;
   const expected=Math.max(0,Math.min(48,length-chunk*48));
   if(hex==='-'?expected!==0:hex.length!==expected*2)return null;
   if(kind==='E'&&(length||locks))return null;

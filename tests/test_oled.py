@@ -86,6 +86,14 @@ int main(int argc,char **argv) {
     assert(calls==steady && oled_display_revision()==steady_rev);
     oled_show("NORMAL","SPEED 255","PITCH 255");fake_time+=1000;oled_task();
     assert(calls==steady && oled_display_revision()==steady_rev);
+    oled_show_locked("DELAY","0540 MS","FDBK 085%");
+    for (unsigned i=0;i<100;++i) {fake_time+=1000;oled_task();}
+    assert(ram[0]==0xff && ram[127]==0xff && ram[128]==0x1f && ram[255]==0x1f);
+    assert(ram[79] != 0xff && ram[90] != 0xff); /* Padlock and LOCKED cut out of banner. */
+    uint8_t locked_frame[1024]; memcpy(locked_frame, ram, sizeof locked_frame);
+    oled_show("DELAY","0540 MS","FDBK 085%");
+    for (unsigned i=0;i<100;++i) {fake_time+=1000;oled_task();}
+    assert(memcmp(locked_frame, ram, sizeof ram) && ram[0]==0x00);
     oled_message("PRESET","LOADED","");
     for (unsigned i=0;i<100;++i) {fake_time+=1000;oled_task();}
     uint8_t normal[1024]; memcpy(normal,ram,sizeof normal);

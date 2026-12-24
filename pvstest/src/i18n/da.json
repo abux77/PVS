@@ -11,7 +11,7 @@
   "Pushbuttons": "Trykknapper",
   "PASS (16/16)": "BESTÅET (16/16)",
   "%1 / 16": "%1 / 16",
-  "Press every key on the 4×4 keypad. Mode keys (A–D) register on release.": "Tryk på hver tast på 4×4-tastaturet. Tilstandstaster (A–D) registreres ved slip.",
+  "Press every key on the 4×4 keypad. Mode keys (A–D, *, #) register on release.": "Tryk på hver tast på 4×4-tastaturet. Tilstandstaster (A–D, *, #) registreres ved slip.",
   "Last: %1": "Seneste: %1",
   "Waiting for button press…": "Venter på tastetryk…",
   "Potentiometers": "Potentiometre",

@@ -8,6 +8,7 @@ uint32_t oled_display_revision(void);
 bool oled_splash_active(void);
 void oled_init(void);
 void oled_show(const char *mode, const char *pot1, const char *pot2);
+void oled_show_locked(const char *mode, const char *pot1, const char *pot2);
 /* Top-to-bottom lines for messages, independent of physical pot order. */
 void oled_message(const char *top, const char *middle, const char *bottom);
 void oled_task(void);
