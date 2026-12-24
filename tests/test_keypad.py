@@ -11,7 +11,7 @@ function = 'static uint16_t decode_scan(uint32_t raw) {' + source.split('static 
 harness = '#include "keypad.h"\n#include <assert.h>\n#include <string.h>\n' + function + '''
 int main(void) {
     const char *old_keys = "147*2580369#ABCD";
-    const char *new_keys = "123456789*0#ABCD";
+    const char *new_keys = "1234567890*#ABCD";
     assert(decode_scan(0xffffu) == 0);
     assert(decode_scan(0) == 0xffffu);
     for (unsigned old = 0; old < 16; ++old) {

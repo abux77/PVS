@@ -10,7 +10,7 @@ a successful build or host test does not establish hardware parity.
 ## Online resources
 
 - **[PVS Web App](https://abux77.github.io/PVS/)** — browser-based PVS companion app.
-- **[Interactive PVS User Guide](https://abux77.github.io/PVS/pvs-user-guide/)** — illustrated v0.4 documentation with clickable keypad controls.
+- **[Interactive PVS User Guide](https://abux77.github.io/PVS/pvs-user-guide/)** — illustrated v0.5 documentation with clickable keypad controls and OLED screen previews.
 - **[PVS Hardware Test (`pvstest/`)](pvstest/README.md)** — desktop Qt Quick hardware test and `.uf2` firmware flashing utility (pushbuttons, potentiometers, OLED mirror, USB MIDI, and one-key BOOTSEL flashing).
 
 ## Build and flash
@@ -61,21 +61,23 @@ The keypad uses the printed labels shown below:
 
 | Action | Behavior |
 | --- | --- |
-| keys 1–9, *, 0, # | Speak the assigned phrase |
+| keys 1–9, 0 | Speak the assigned phrase |
 | Tap A | Cycle Voice pages (heading `VOICE`): Speed / Pitch ↔ Mouth / Throat |
-| Tap B | Cycle Sample → Delay → Delay FX → Sample. Sample: pot 1 rate (direction reversed), pot 2 bit depth. Delay: pot 1 time (0–1000 ms, 0 = off), pot 2 low-pass feedback (0–120%, self-oscillates above 100%). Delay FX: pot 1 delay mix (0–100%), pot 2 delay bit depth (1–8 bit) |
+| Tap B | Toggle Sample mode: pot 1 rate (direction reversed), pot 2 bit depth |
+| Press * | Toggle Delay mode: pot 1 time (0–1000 ms, 0 = off), pot 2 low-pass feedback (0–120%, self-oscillates above 100%) |
+| Press # | Toggle Delay FX mode: pot 1 delay mix (0–100%), pot 2 delay bit depth (1–8 bit) |
 | Press A + D together | Stop speech and mount the USB editing drive; eject to resume |
 | Press a phrase key during playback | Stop the current phrase and start the selected phrase from the beginning |
-| Tap D | Enter or exit Bank Mode (compact OLED phrase list: keys 1–9, *, 0, # load banks 1–12; pot 2 scrolls rows; pot 1 pans long phrases) |
-| Hold D + keys 1–9, *, 0, # (release <2 s) | Recall preset, speak confirmation |
-| Hold D + keys 1–9, *, 0, # (hold ≥2 s) | Store current voice to preset, speak confirmation |
-| Tap C | Toggle chromatic mode: keys 1–9, *, 0, # replay the last phrase at C–B |
+| Tap D | Enter or exit Bank Mode (compact OLED phrase list: keys 1–9, 0 load banks 1–10; pot 2 scrolls rows; pot 1 pans long phrases) |
+| Hold D + keys 1–9, 0 (release <2 s) | Recall preset, speak confirmation |
+| Hold D + keys 1–9, 0 (hold ≥2 s) | Store current voice to preset, speak confirmation |
+| Tap C | Toggle chromatic mode: keys 1–9, 0 replay the last phrase at C–A |
 | Hold B/C/A + phrase, release phrase | Store sample/pitch/voice lock |
 | Hold that phrase ≥2 s | Clear that lock group |
 | Hold D, press B | Immediately clear all locks in this bank |
 
 Voice (Speed/Pitch and Mouth/Throat), Sample, Delay, Delay FX, Bank, and Chromatic modes are mutually exclusive. Tapping
-A from another mode returns to Voice (Speed/Pitch), and tapping A again cycles between Speed/Pitch and Mouth/Throat (both titled `VOICE` on the OLED). Tapping B cycles Sample → Delay → Delay FX → Sample, while tapping C or D toggles Chromatic or Bank mode and returns to Voice (Speed/Pitch) when turned off. Preset, lock and USB-edit
+A from another mode returns to Voice (Speed/Pitch), and tapping A again cycles between Speed/Pitch and Mouth/Throat (both titled `VOICE` on the OLED). B (Sample), * (Delay), # (Delay FX), C (Chromatic), and D (Bank) each switch directly to their mode and toggle back to the last mode selected when tapped again. Preset, lock and USB-edit
 chords keep their existing behavior. Each pot waits for 800 counts of movement on
 the reference's 16-bit scale after its context changes or a preset is recalled.
 The selected sample rate and delay settings persist when leaving those modes.
@@ -108,10 +110,10 @@ install PVS factory files, send `format` while **not** in USB edit mode. Wait fo
 `PVS format complete (FAT result 0)`, then send `edit`. Formatting affects only
 the reserved PVS volume and destroys its previous files.
 
-- `phrases_1.txt` … `phrases_12.txt`: `S:HELLO THERE` for text,
+- `phrases_1.txt` … `phrases_10.txt`: `S:HELLO THERE` for text,
   `P:AY4 AEM AH ROH4BOWLAORD` for phonemes; `#` lines are comments.
-- `presets.txt`: `preset,speed,pitch,mouth,throat,sample_rate,bit_depth`.
-- `locks_1.txt` … `locks_12.txt`:
+- `presets.txt`: `preset,speed,pitch,mouth,throat,sample_rate,bit_depth,delay_ms,delay_feedback,delay_mix,delay_bits` (6- and 7-column legacy rows still load with delay off).
+- `locks_1.txt` … `locks_10.txt`:
   `phrase,flags,speed,pitch,mouth,throat,sample_rate,bit_depth`.
   Flags are pitch/speed `1`, voice `2`, sample `4`; combine them by addition.
 - `startup_state.txt`: `bank,preset`; preset `0` means no startup recall.
@@ -196,15 +198,15 @@ minimum to 8000 Hz at ADC maximum; normal speech-speed mapping is unchanged.
 
 ### Printed telephone-style keypad
 
-Phrase-file order is now `1, 2, 3, 4, 5, 6, 7, 8, 9, *, 0, #`.
+Phrase-file order is `1, 2, 3, 4, 5, 6, 7, 8, 9, 0` (10 phrases per bank).
 Lock and preset CSV rows use those printed key labels, and serial playback
 messages use the label directly (`7: ...`). A/B/C/D are
-Voice/Sample/Chromatic/Preset-bank; A+D mounts the editing drive.
+Voice/Sample/Chromatic/Bank-preset, `*` is Delay, `#` is Delay FX, and A+D mounts the editing drive.
 
 Existing disk files need a one-time conversion, not just new comments.
 See [the editing and migration guide](docs/KEYPAD_LAYOUT.txt). Factory files
-in `data/` are already converted. Bank filenames remain numbered 1–12;
-keys *, 0 and # select banks 10, 11 and 12 respectively.
+in `data/` are already updated. Bank filenames are numbered 1–10;
+keys 1–9 and 0 select banks 1–10 respectively.
 
 `status` and startup print a firmware build number and UTC build time. The
 number increments on each build invocation within that build directory; it
@@ -338,14 +340,14 @@ Active phrase locks retain playback priority; MIDI edits to a locked group
 become audible when the lock is no longer applied. Timbre and depth take effect
 at the next word boundary; sample rate can change during playback.
 
-Channel-1 Note On messages map **notes 36–47** to the current bank's keys
-**1, 2, 3, 4, 5, 6, 7, 8, 9, *, 0, #**, respectively. This always triggers a
-phrase, including while the hardware is in Voice, Sample, Chromatic or Preset
+Channel-1 Note On messages map **notes 36–45** to the current bank's keys
+**1, 2, 3, 4, 5, 6, 7, 8, 9, 0**, respectively. This always triggers a
+phrase, including while the hardware is in Voice, Sample, Delay, Delay FX, Chromatic or Bank
 mode. It never recalls/stores a preset or switches bank. Velocity 1–127 triggers
 the phrase at the instrument's existing level. Note Off and velocity-zero
 Note On are ignored: playback is one-shot. New notes interrupt/retrigger speech
 without recursively entering the renderer; the latest note in a burst wins.
-Unassigned keys, notes outside 36–47, other channels, unsupported CCs, and
+Unassigned keys, notes outside 36–45, other channels, unsupported CCs, and
 malformed packets are ignored. MIDI is ignored during USB editing or a pending
 firmware reboot. USB serial, virtual/physical OLED, and web controls remain
 available alongside MIDI; the web readouts follow incoming CC changes.

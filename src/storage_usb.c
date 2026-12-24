@@ -202,7 +202,7 @@ static void console_command(char *command) {
                diagnostic.provision_attempted ? "attempted" : "not attempted");
         if (status_callback) status_callback();
     } else if (*command) {
-        printf("Commands: bank; phrase KEY CHUNK; key 0..11; params; set speed|pitch|mouth|throat|rate|bits VALUE; oled 0..15; bootsel; status; edit; format (ERASE PVS files).\n");
+        printf("Commands: bank; phrase KEY CHUNK; key 0..9; params; set speed|pitch|mouth|throat|rate|bits VALUE; oled 0..15; bootsel; status; edit; format (ERASE PVS files).\n");
     }
 }
 

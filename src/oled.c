@@ -103,12 +103,12 @@ static void draw_small_text(unsigned x, unsigned y, const char *text, unsigned m
     for (unsigned i = 0; i < max_chars && text[i]; ++i)
         draw_small_char(x + i * 6u, y, (unsigned char)text[i], on);
 }
-void oled_bank_list(unsigned bank, const char *const lines[12], unsigned count,
+void oled_bank_list(unsigned bank, const char *const lines[10], unsigned count,
                     unsigned scroll_row, unsigned scroll_col) {
     if (splash_active) return;
-    const unsigned max_scroll = 12u - OLED_BANK_VISIBLE_ROWS;
+    const unsigned max_scroll = PVS_PHRASE_KEYS - OLED_BANK_VISIBLE_ROWS;
     if (scroll_row > max_scroll) scroll_row = max_scroll;
-    if (count > 12u) count = 12u;
+    if (count > PVS_PHRASE_KEYS) count = PVS_PHRASE_KEYS;
     inverted = false;
     memset(frame, 0, sizeof frame);
     /* Inverted 9px top header bar (y=0..8) with 1px padding around 5x7 text. */
@@ -121,7 +121,7 @@ void oled_bank_list(unsigned bank, const char *const lines[12], unsigned count,
         snprintf(header, sizeof header, "+%u", scroll_col > 999u ? 999u : scroll_col);
         draw_small_text(52u, 1u, header, 4u, false);
     }
-    snprintf(header, sizeof header, "%u-%u/12", scroll_row + 1u, scroll_row + OLED_BANK_VISIBLE_ROWS);
+    snprintf(header, sizeof header, "%u-%u/%u", scroll_row + 1u, scroll_row + OLED_BANK_VISIBLE_ROWS, PVS_PHRASE_KEYS);
     unsigned right_len = (unsigned)strlen(header);
     unsigned right_x = right_len * 6u < 126u ? 126u - right_len * 6u : 0u;
     draw_small_text(right_x, 1u, header, right_len, false);
@@ -154,7 +154,8 @@ void oled_bank_list(unsigned bank, const char *const lines[12], unsigned count,
         }
     }
     /* Right-edge vertical scrollbar (x=125..127, y=10..63). */
-    const unsigned track_top = 10u, track_h = 54u, thumb_h = 27u;
+    const unsigned track_top = 10u, track_h = 54u;
+    const unsigned thumb_h = (track_h * OLED_BANK_VISIBLE_ROWS) / PVS_PHRASE_KEYS;
     for (unsigned y = track_top; y < track_top + track_h; y += 2u)
         set_pixel(126u, y, true);
     unsigned thumb_y = track_top + (scroll_row * (track_h - thumb_h)) / max_scroll;

@@ -9,7 +9,7 @@ with sync_playwright() as p:
     page.on('pageerror', lambda error: errors.append(str(error)))
     page.add_init_script('''
       window.mockState={online:true,bank:5,revision:1,playing:-1,values:[72,96,128,128,22050,8],hardware:3,locked:0,mode:0};
-      window.mockPhrases=Array.from({length:12},(_,key)=>({text:key===11?'':key===2?'A'.repeat(383):key===3?'<img src=x onerror="window.badPhrase=true">':`Phrase ${key+1}`,kind:key===11?'E':key===1?'P':'S',locks:key===0?7:key===1?2:0}));
+      window.mockPhrases=Array.from({length:10},(_,key)=>({text:key===9?'':key===2?'A'.repeat(383):key===3?'<img src=x onerror="window.badPhrase=true">':`Phrase ${key+1}`,kind:key===9?'E':key===1?'P':'S',locks:key===0?7:key===1?2:0}));
       window.mockTriggered=-1;
       let controller,sequence=0;
       window.mockPickerCalls=0;window.mockOpens=0;window.mockAttached=true;
@@ -51,12 +51,12 @@ with sync_playwright() as p:
     page.locator('#connect').click()
     page.wait_for_function("document.querySelector('#mouth-value').value==='128'")
     page.wait_for_function("!document.querySelector('#phrase-key-0').disabled")
-    assert page.locator('#phrase-grid > button').count()==12
+    assert page.locator('#phrase-grid > button').count()==10
     assert page.locator('#phrase-key-0 .lock-badge').count()==3
     assert page.locator('#phrase-key-1 .phrase-kind').inner_text()=='PHONETIC'
     assert len(page.locator('#phrase-key-2 .phrase-text').inner_text())==383
     assert page.locator('#phrase-key-3 img').count()==0
-    assert page.locator('#phrase-key-11').is_disabled()
+    assert page.locator('#phrase-key-9').is_disabled()
     assert page.locator('#hardware-mode').inner_text()=='VOICE (SPEED/PITCH)'
     page.locator('#phrase-key-0').click()
     page.wait_for_function('window.mockTriggered===0')

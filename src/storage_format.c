@@ -64,9 +64,8 @@ static bool parse_voice(const long *v, long bits, sam_voice_t *out) {
     return true;
 }
 
-/* Consume a printed key before the numeric CSV fields. In particular #,
- * is a key row, whereas # followed by other text is a comment. Legacy
- * numeric 10/11/12 are accepted as aliases for star/zero/hash. */
+/* Consume a printed phrase/preset key (1-9, 0) before the numeric CSV fields.
+ * Legacy numeric 10 is accepted as an alias for 0; * and # are dedicated delay keys. */
 static bool key_column(char *line, unsigned *slot, char **fields) {
     char *p = trim(line);
     char *comma = strchr(p, ',');
@@ -75,24 +74,37 @@ static bool key_column(char *line, unsigned *slot, char **fields) {
     while (n && isspace((unsigned char)p[n - 1])) --n;
     if (n == 1) {
         if (*p >= '1' && *p <= '9') *slot = (unsigned)(*p - '1');
-        else if (*p == '*') *slot = 9;
-        else if (*p == '0') *slot = 10;
-        else if (*p == '#') *slot = 11;
+        else if (*p == '0') *slot = 9u;
         else return false;
-    } else if (n == 2 && p[0] == '1' && p[1] >= '0' && p[1] <= '2') {
-        *slot = 9u + (unsigned)(p[1] - '0');
+    } else if (n == 2 && p[0] == '1' && p[1] == '0') {
+        *slot = 9u;
     } else return false;
     *fields = comma + 1;
     return true;
 }
 
-bool storage_parse_preset(char *line, unsigned *slot, sam_voice_t *out) {
-    long v[6];
+bool storage_parse_preset(char *line, unsigned *slot, pvs_preset_t *out) {
+    long v[10];
     char *fields;
     if (!line || !slot || !out || !key_column(line, slot, &fields)) return false;
-    unsigned count = csv_numbers(fields, v, 6);
-    if (count != 5 && count != 6) return false;
-    return parse_voice(v, count == 6 ? v[5] : 8, out);
+    unsigned count = csv_numbers(fields, v, 10);
+    if (count != 5 && count != 6 && count != 10) return false;
+    if (!parse_voice(v, count >= 6 ? v[5] : 8, &out->voice)) return false;
+    if (count == 10) {
+        if (v[6] < 0 || v[6] > (long)AUDIO_DELAY_MAX_MS ||
+            v[7] < 0 || v[7] > (long)AUDIO_DELAY_MAX_FEEDBACK ||
+            v[8] < 0 || v[8] > 100) return false;
+        out->delay_ms = (uint16_t)v[6];
+        out->delay_feedback = (uint8_t)v[7];
+        out->delay_mix = (uint8_t)v[8];
+        out->delay_bits = (uint8_t)(v[9] < 1 ? 1 : v[9] > 8 ? 8 : v[9]);
+    } else {
+        out->delay_ms = 0u;
+        out->delay_feedback = AUDIO_DELAY_DEFAULT_FEEDBACK;
+        out->delay_mix = AUDIO_DELAY_DEFAULT_MIX;
+        out->delay_bits = AUDIO_DELAY_DEFAULT_BITS;
+    }
+    return true;
 }
 
 bool storage_parse_lock(char *line, unsigned *slot, phrase_lock_t *out) {
@@ -119,7 +131,7 @@ bool storage_parse_startup(char *line, unsigned *bank, unsigned *preset) {
     }
     unsigned count = csv_numbers(line, v, 2);
     if (!count) return false;
-    if (v[0] >= 1 && v[0] <= 12) *bank = (unsigned)v[0];
-    if (count >= 2 && v[1] >= 0 && v[1] <= 12) *preset = (unsigned)v[1];
+    if (v[0] >= 1 && v[0] <= (long)PVS_PHRASE_KEYS) *bank = (unsigned)v[0];
+    if (count >= 2 && v[1] >= 0 && v[1] <= (long)PVS_PHRASE_KEYS) *preset = (unsigned)v[1];
     return true;
 }

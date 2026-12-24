@@ -31,15 +31,15 @@
 namespace {
 // Physical 4x4 keypad order mapped to PVS logical indices (0..15).
 constexpr int kPhysicalOrder[16] = {
-    0, 1, 2, 12,
-    3, 4, 5, 13,
-    6, 7, 8, 14,
-    9, 10, 11, 15
+    0,  1,  2, 12,
+    3,  4,  5, 13,
+    6,  7,  8, 14,
+    10, 9, 11, 15
 };
 
 constexpr char kLogicalLabels[16] = {
     '1', '2', '3', '4', '5', '6', '7', '8',
-    '9', '*', '0', '#', 'A', 'B', 'C', 'D'
+    '9', '0', '*', '#', 'A', 'B', 'C', 'D'
 };
 
 constexpr double kPotPassSpan = 0.70;
@@ -236,8 +236,8 @@ QString Backend::pvsModeName() const {
     case 4: return tr("Bank (D)");
     case 5: return tr("USB Edit");
     case 6: return tr("BOOTSEL");
-    case 7: return tr("Delay (B)");
-    case 8: return tr("Delay FX (B)");
+    case 7: return tr("Delay (*)");
+    case 8: return tr("Delay FX (#)");
     default: return tr("Unknown");
     }
 }
@@ -248,7 +248,9 @@ QVariantList Backend::keysModel() const {
     for (int pos = 0; pos < 16; ++pos) {
         const int idx = kPhysicalOrder[pos];
         QString sublabel;
-        if (idx == 12) sublabel = tr("Voice");
+        if (idx == 10) sublabel = tr("Delay");
+        else if (idx == 11) sublabel = tr("Delay FX");
+        else if (idx == 12) sublabel = tr("Voice");
         else if (idx == 13) sublabel = tr("Sample");
         else if (idx == 14) sublabel = tr("Pitch");
         else if (idx == 15) sublabel = tr("Bank");
@@ -257,7 +259,7 @@ QVariantList Backend::keysModel() const {
         item.insert("label", QString(QChar(kLogicalLabels[idx])));
         item.insert("sublabel", sublabel);
         item.insert("logicalIndex", idx);
-        item.insert("isModeKey", idx >= 12);
+        item.insert("isModeKey", idx >= 10);
         item.insert("tested", m_keys[idx].tested);
         item.insert("pressCount", m_keys[idx].pressCount);
         item.insert("flash", m_keys[idx].flash);
@@ -1742,10 +1744,10 @@ int Backend::logicalIndexFromLabel(QChar label) {
 }
 
 int Backend::logicalIndexFromPitchName(const QString &name) {
-    static const char *const kPitchNames[12] = {
-        "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"
+    static const char *const kPitchNames[10] = {
+        "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A"
     };
-    for (int i = 0; i < 12; ++i)
+    for (int i = 0; i < 10; ++i)
         if (name == QLatin1String(kPitchNames[i]))
             return i;
     return -1;
@@ -2042,11 +2044,13 @@ void Backend::handleStatusLine(const QString &line) {
 }
 
 void Backend::handleEventLine(const QString &line) {
-    // Mode buttons A/B/C/D (accepts PRESET/BANK and SAMPLE/DELAY/DELAY FX across firmware builds).
+    // Mode buttons A/B/C/D and dedicated delay keys */#.
     static const QRegularExpression modeRe(R"(^(VOICE|SAMPLE|DELAY FX|DELAY|PITCH|PRESET|BANK) MODE (ON|OFF)$)");
     if (const auto m = modeRe.match(line); m.hasMatch()) {
         const QString name = m.captured(1);
-        const int idx = (name == "VOICE") ? 12 : (name == "SAMPLE" || name == "DELAY" || name == "DELAY FX") ? 13 : (name == "PITCH") ? 14 : 15;
+        const int idx = (name == "DELAY") ? 10 : (name == "DELAY FX") ? 11 :
+                        (name == "VOICE") ? 12 : (name == "SAMPLE") ? 13 :
+                        (name == "PITCH") ? 14 : 15;
         markKeyPressed(idx, tr("Key %1 · %2").arg(QChar(kLogicalLabels[idx]), line));
         return;
     }
@@ -2101,11 +2105,11 @@ void Backend::handleEventLine(const QString &line) {
         return;
     }
 
-    // Bank load: "Phrase bank 4 loaded (12 phrases)"
+    // Bank load: "Phrase bank 4 loaded (10 phrases)"
     static const QRegularExpression bankRe(R"(^Phrase bank (\d+) loaded)");
     if (const auto m = bankRe.match(line); m.hasMatch()) {
         const int bank = m.captured(1).toInt();
-        if (bank >= 1 && bank <= 12)
+        if (bank >= 1 && bank <= 10)
             markKeyPressed(bank - 1, tr("Key %1 · Bank %2").arg(QChar(kLogicalLabels[bank - 1])).arg(bank));
         return;
     }

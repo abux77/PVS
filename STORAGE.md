@@ -39,28 +39,27 @@ on core 0 only after audio stops; core 1 is unused.
 
 | File | Format |
 | --- | --- |
-| `phrases_1.txt` … `phrases_12.txt` | One phrase per nonempty, noncomment line. `S:` means text, `P:` means SAM phonemes; an unprefixed line is text. Prefixes ignore case. |
-| `presets.txt` | `key,speed,pitch,mouth,throat,sample_rate,bit_depth` |
-| `locks_1.txt` … `locks_12.txt` | `key,flags,speed,pitch,mouth,throat,sample_rate,bit_depth` |
+| `phrases_1.txt` … `phrases_10.txt` | One phrase per nonempty, noncomment line. `S:` means text, `P:` means SAM phonemes; an unprefixed line is text. Prefixes ignore case. |
+| `presets.txt` | `key,speed,pitch,mouth,throat,sample_rate,bit_depth,delay_ms,delay_feedback,delay_mix,delay_bits` |
+| `locks_1.txt` … `locks_10.txt` | `key,flags,speed,pitch,mouth,throat,sample_rate,bit_depth` |
 | `startup_state.txt` | `bank,last_recalled_preset` |
 
-Preset and phrase keys are 1–9, *, 0 and #. Legacy numeric 10/11/12
-are accepted as aliases for */0/#. Bank filenames remain numbered 1–12. Lock flags are 1 for speed/pitch, 2 for
+Preset and phrase keys are 1–9 and 0 (10 slots; `*` and `#` are dedicated Delay and Delay FX keys). Legacy numeric `10`
+is accepted as an alias for `0`. Bank filenames are numbered 1–10. Lock flags are 1 for speed/pitch, 2 for
 mouth/throat, and 4 for sample rate/bit depth; add flags to combine groups.
 Missing lock files mean no locks. Blank lines and lines beginning with `#` are
-ignored, except that `#,` starts a hash-key lock/preset record. Whitespace and CRLF line endings are accepted.
+ignored. Whitespace and CRLF line endings are accepted.
 
-Six-column legacy presets default to 8 bits. Seven-column saves retain bit
-depth across restarts, fixing the Python writer's omission of that field.
-Bit depth is clamped to 1–8 as in the reference. Invalid numeric rows are
+Six- and seven-column legacy presets still load (defaulting to 8-bit dry audio with delay off). Eleven-column saves retain bit depth and all four delay settings (`delay_ms` 0–1000, `delay_feedback` 0–120, `delay_mix` 0–100, `delay_bits` 1–8) across restarts.
+Bit depth and delay bit depth are clamped to 1–8. Invalid numeric rows are
 ignored: speed must be 1–255, pitch/mouth/throat 0–255 and sample rate
-8000–44100 Hz. Integers are checked before narrowing to the C voice fields.
+8000–88200 Hz. Integers are checked before narrowing to the C preset fields.
 Startup defaults are bank 1 and no recalled preset if the file is absent or
 malformed. The last valid duplicate preset/lock row wins.
 
 Each phrase can contain at most `PVS_MAX_PHRASE - 1` bytes (currently 383).
 At most `PVS_MAX_PHRASES` rows (currently 16) are accepted; buttons use the
-first 12. Oversized or binary phrase lines reject the complete bank, retaining
+first 10 (`1`–`9`, `0`). Oversized or binary phrase lines reject the complete bank, retaining
 the previous bank and button assignments. Phrases are never truncated into
 partial phonemes. Filenames are case insensitive and use FAT long names.
 

@@ -282,7 +282,7 @@ static bool reader_close(text_reader_t *reader) {
 }
 
 bool storage_load_bank(unsigned bank, phrase_bank_t *out) {
-    if (!out || bank < 1 || bank > 12) return false;
+    if (!out || bank < 1 || bank > PVS_PHRASE_KEYS) return false;
     char name[32], line[PVS_MAX_PHRASE + 8];
     snprintf(name, sizeof(name), "phrases_%u.txt", bank);
     text_reader_t reader;
@@ -306,44 +306,48 @@ bool storage_load_bank(unsigned bank, phrase_bank_t *out) {
     return valid;
 }
 
-bool storage_load_presets(sam_voice_t presets[12], uint16_t *valid_mask) {
+bool storage_load_presets(pvs_preset_t presets[PVS_PHRASE_KEYS], uint16_t *valid_mask) {
     if (!presets || !valid_mask || editing) return false;
     *valid_mask = 0;
-    memset(presets, 0, 12 * sizeof(*presets));
+    memset(presets, 0, PVS_PHRASE_KEYS * sizeof(*presets));
     text_reader_t reader;
     if (!reader_open(&reader, "presets.txt")) return false;
     char line[160];
     int status;
     while ((status = reader_line(&reader, line, sizeof(line)))) {
-        sam_voice_t voice;
+        pvs_preset_t preset;
         unsigned slot;
-        if (status > 0 && storage_parse_preset(line, &slot, &voice)) {
-            presets[slot] = voice;
+        if (status > 0 && storage_parse_preset(line, &slot, &preset)) {
+            presets[slot] = preset;
             *valid_mask |= (uint16_t)(1u << slot);
         }
     }
     return reader_close(&reader);
 }
 
-bool storage_save_presets(const sam_voice_t presets[12], uint16_t valid_mask) {
+bool storage_save_presets(const pvs_preset_t presets[PVS_PHRASE_KEYS], uint16_t valid_mask) {
     if (!presets) return false;
     char text[1024];
-    int used = snprintf(text, sizeof(text), "# key,speed,pitch,mouth,throat,sample_rate,bit_depth\n");
-    for (unsigned i = 0; i < 12; ++i) {
+    int used = snprintf(text, sizeof(text),
+                        "# key,speed,pitch,mouth,throat,sample_rate,bit_depth,delay_ms,delay_feedback,delay_mix,delay_bits\n");
+    for (unsigned i = 0; i < PVS_PHRASE_KEYS; ++i) {
         if (!(valid_mask & (1u << i))) continue;
-        const sam_voice_t *v = &presets[i];
+        const pvs_preset_t *p = &presets[i];
+        const sam_voice_t *v = &p->voice;
         int n = snprintf(text + used, sizeof(text) - (size_t)used,
-                         "%c,%u,%u,%u,%u,%lu,%u\n", keypad_label(i), v->speed, v->pitch,
-                         v->mouth, v->throat, (unsigned long)v->sample_rate, v->bit_depth);
+                         "%c,%u,%u,%u,%u,%lu,%u,%u,%u,%u,%u\n", keypad_label(i), v->speed, v->pitch,
+                         v->mouth, v->throat, (unsigned long)v->sample_rate, v->bit_depth,
+                         (unsigned)p->delay_ms, (unsigned)p->delay_feedback,
+                         (unsigned)p->delay_mix, (unsigned)p->delay_bits);
         if (n < 0 || n >= (int)sizeof(text) - used) return false;
         used += n;
     }
     return replace_file("presets.txt", text, (size_t)used);
 }
 
-bool storage_load_locks(unsigned bank, phrase_lock_t locks[12]) {
-    if (!locks || bank < 1 || bank > 12 || editing) return false;
-    memset(locks, 0, 12 * sizeof(*locks));
+bool storage_load_locks(unsigned bank, phrase_lock_t locks[PVS_PHRASE_KEYS]) {
+    if (!locks || bank < 1 || bank > PVS_PHRASE_KEYS || editing) return false;
+    memset(locks, 0, PVS_PHRASE_KEYS * sizeof(*locks));
     char name[32], line[160];
     snprintf(name, sizeof(name), "locks_%u.txt", bank);
     text_reader_t reader;
@@ -357,12 +361,12 @@ bool storage_load_locks(unsigned bank, phrase_lock_t locks[12]) {
     return reader_close(&reader);
 }
 
-bool storage_save_locks(unsigned bank, const phrase_lock_t locks[12]) {
-    if (!locks || bank < 1 || bank > 12) return false;
+bool storage_save_locks(unsigned bank, const phrase_lock_t locks[PVS_PHRASE_KEYS]) {
+    if (!locks || bank < 1 || bank > PVS_PHRASE_KEYS) return false;
     char name[32], text[1024];
     snprintf(name, sizeof(name), "locks_%u.txt", bank);
     int used = snprintf(text, sizeof(text), "# key,flags,speed,pitch,mouth,throat,sample_rate,bit_depth\n");
-    for (unsigned i = 0; i < 12; ++i) {
+    for (unsigned i = 0; i < PVS_PHRASE_KEYS; ++i) {
         if (!locks[i].flags) continue;
         const sam_voice_t *v = &locks[i].voice;
         int n = snprintf(text + used, sizeof(text) - (size_t)used,
@@ -388,7 +392,7 @@ bool storage_load_startup(unsigned *bank, unsigned *preset) {
 }
 
 bool storage_save_startup(unsigned bank, unsigned preset) {
-    if (bank < 1 || bank > 12 || preset > 12) return false;
+    if (bank < 1 || bank > PVS_PHRASE_KEYS || preset > PVS_PHRASE_KEYS) return false;
     /* Avoid a flash erase when the selected bank/preset did not change. */
     unsigned previous_bank, previous_preset;
     if (storage_load_startup(&previous_bank, &previous_preset) &&

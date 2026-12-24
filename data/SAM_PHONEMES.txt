@@ -170,7 +170,7 @@ not a user-input phoneme. There are no other standalone letter phonemes.
 EDITING THE INSTRUMENT
 ----------------------
 Press keys A and D together, then release them. Open the PVS drive and
-edit phrases_1.txt through phrases_12.txt as plain text. Save and eject the
+edit phrases_1.txt through phrases_10.txt as plain text. Save and eject the
 drive to resume speech. Each non-comment phrase line occupies a phrase slot.
 Keep each phrase shorter than 384 characters, excluding its S: or P: prefix.
 

@@ -56,37 +56,45 @@ static void parsers(void) {
     too_long[sizeof(too_long) - 1] = 0;
     assert(!storage_parse_phrase(too_long, &phrase, &present));
 
-    sam_voice_t voice;
+    pvs_preset_t parsed;
     unsigned slot;
-    assert(storage_parse_preset(mutable_line(" 12,72,96,128,128,22050 "), &slot, &voice));
-    assert(slot == 11 && voice.bit_depth == 8 && voice.sample_rate == 22050);
-    assert(storage_parse_preset(mutable_line("1,72,96,128,128,22050,-2"), &slot, &voice));
-    assert(voice.bit_depth == 1);
-    assert(storage_parse_preset(mutable_line("1,72,96,128,128,22050,99"), &slot, &voice));
-    assert(voice.bit_depth == 8);
-    const char *bad[] = {"A,72,96,128,128,22050,8", "13,72,96,128,128,22050,8",
+    assert(storage_parse_preset(mutable_line(" 10,72,96,128,128,22050 "), &slot, &parsed));
+    assert(slot == 9 && parsed.voice.bit_depth == 8 && parsed.voice.sample_rate == 22050);
+    assert(parsed.delay_ms == 0 && parsed.delay_feedback == AUDIO_DELAY_DEFAULT_FEEDBACK &&
+           parsed.delay_mix == AUDIO_DELAY_DEFAULT_MIX && parsed.delay_bits == AUDIO_DELAY_DEFAULT_BITS);
+    assert(storage_parse_preset(mutable_line("1,72,96,128,128,22050,-2"), &slot, &parsed));
+    assert(parsed.voice.bit_depth == 1 && parsed.delay_ms == 0);
+    assert(storage_parse_preset(mutable_line("1,72,96,128,128,22050,99"), &slot, &parsed));
+    assert(parsed.voice.bit_depth == 8);
+    assert(storage_parse_preset(mutable_line("6,80,90,100,110,16000,5,320,115,75,3"), &slot, &parsed));
+    assert(slot == 5 && parsed.voice.speed == 80 && parsed.voice.bit_depth == 5);
+    assert(parsed.delay_ms == 320 && parsed.delay_feedback == 115 && parsed.delay_mix == 75 && parsed.delay_bits == 3);
+    assert(storage_parse_preset(mutable_line("6,80,90,100,110,16000,5,1000,120,100,99"), &slot, &parsed));
+    assert(parsed.delay_ms == 1000 && parsed.delay_feedback == 120 && parsed.delay_mix == 100 && parsed.delay_bits == 8);
+    const char *bad[] = {"A,72,96,128,128,22050,8", "11,72,96,128,128,22050,8",
+        "*,72,96,128,128,22050,8", "#,72,96,128,128,22050,8",
         "1,0,96,128,128,22050,8", "1,256,96,128,128,22050,8",
         "1,72,96,128,128,-1,8", "1,72,96,128,128,22050,8,1",
+        "1,72,96,128,128,22050,8,1001,50,50,8", "1,72,96,128,128,22050,8,200,121,50,8",
+        "1,72,96,128,128,22050,8,200,50,101,8", "1,72,96,128,128,22050,8,-1,50,50,8",
         "1,72,96,128,128,22050,", "1,72,96,128,128,22050,1oops",
         "1,99999999999999999999999999,96,128,128,22050,8"};
     for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); ++i)
-        assert(!storage_parse_preset(mutable_line(bad[i]), &slot, &voice));
+        assert(!storage_parse_preset(mutable_line(bad[i]), &slot, &parsed));
     phrase_lock_t lock;
     assert(storage_parse_lock(mutable_line("3,15,72,96,128,128,22050,3"), &slot, &lock));
     assert(slot == 2 && lock.flags == 7 && lock.voice.bit_depth == 3);
     assert(!storage_parse_lock(mutable_line("3,8,72,96,128,128,22050,3"), &slot, &lock));
-    const char *keys[] = {"*", "0", "#"};
-    for (unsigned i = 0; i < 3; ++i) {
-        char row[100];
-        snprintf(row, sizeof row, "%s,7,72,96,128,128,22050,8", keys[i]);
-        assert(storage_parse_lock(row, &slot, &lock) && slot == 9 + i);
-        snprintf(row, sizeof row, "%s,72,96,128,128,22050,8", keys[i]);
-        assert(storage_parse_preset(row, &slot, &voice) && slot == 9 + i);
-    }
+    assert(storage_parse_lock(mutable_line("0,7,72,96,128,128,22050,8"), &slot, &lock) && slot == 9);
+    assert(storage_parse_preset(mutable_line("0,72,96,128,128,22050,8"), &slot, &parsed) && slot == 9);
+    assert(!storage_parse_lock(mutable_line("*,7,72,96,128,128,22050,8"), &slot, &lock));
+    assert(!storage_parse_lock(mutable_line("#,7,72,96,128,128,22050,8"), &slot, &lock));
     assert(!storage_parse_lock(mutable_line("# comment,7,72,96,128,128,22050,8"), &slot, &lock));
     unsigned bank, preset;
-    assert(storage_parse_startup(mutable_line("12,7"), &bank, &preset));
-    assert(bank == 12 && preset == 7);
+    assert(storage_parse_startup(mutable_line("10,7"), &bank, &preset));
+    assert(bank == 10 && preset == 7);
+    assert(storage_parse_startup(mutable_line("12,11"), &bank, &preset));
+    assert(bank == 1 && preset == 0);
     assert(storage_parse_startup(mutable_line("2,4,unused"), &bank, &preset));
     assert(bank == 2 && preset == 4);
     assert(storage_parse_startup(mutable_line("6"), &bank, &preset));
@@ -114,40 +122,45 @@ int main(void) {
     assert(diagnostic.blank_checked && diagnostic.initially_blank && diagnostic.provision_attempted);
     assert(storage_is_ready() && !storage_host_ready());
     static phrase_bank_t bank, before;
-    for (unsigned i = 1; i <= 12; ++i) {
+    for (unsigned i = 1; i <= 10; ++i) {
         assert(storage_load_bank(i, &bank));
-        assert(bank.count == 12);
+        assert(bank.count == 10);
     }
     assert(disk[510] == 0x55 && disk[511] == 0xaa);
     assert(!storage_load_bank(0, &bank));
-    assert(!storage_load_bank(13, &bank));
+    assert(!storage_load_bank(11, &bank));
 
-    sam_voice_t presets[12];
+    pvs_preset_t presets[PVS_PHRASE_KEYS];
     uint16_t mask;
-    assert(storage_load_presets(presets, &mask) && mask == 0xfff);
-    assert(presets[4].bit_depth == 1); /* Old slot 6 is printed key 5. */
-    presets[0].bit_depth = 2;
-    presets[0].pitch = 117;
+    assert(storage_load_presets(presets, &mask) && mask == 0x3ff);
+    assert(presets[4].voice.bit_depth == 1 && presets[4].delay_ms == 0);
+    assert(presets[5].delay_ms == 140 && presets[5].delay_feedback == 35 && presets[5].delay_mix == 40 && presets[5].delay_bits == 8);
+    assert(presets[9].delay_ms == 220 && presets[9].delay_feedback == 80 && presets[9].delay_mix == 75 && presets[9].delay_bits == 2);
+    presets[0].voice.bit_depth = 2;
+    presets[0].voice.pitch = 117;
+    presets[0].delay_ms = 450;
+    presets[0].delay_feedback = 110;
+    presets[0].delay_mix = 65;
+    presets[0].delay_bits = 4;
     assert(storage_save_presets(presets, mask));
     assert(storage_load_presets(presets, &mask));
-    assert(presets[0].bit_depth == 2 && presets[0].pitch == 117);
-    phrase_lock_t locks[12];
+    assert(presets[0].voice.bit_depth == 2 && presets[0].voice.pitch == 117);
+    assert(presets[0].delay_ms == 450 && presets[0].delay_feedback == 110 &&
+           presets[0].delay_mix == 65 && presets[0].delay_bits == 4);
+    phrase_lock_t locks[PVS_PHRASE_KEYS];
     assert(storage_load_locks(3, locks) && locks[0].flags == 0); /* No factory locks. */
     memset(locks, 0, sizeof(locks));
     locks[4].flags = LOCK_SAMPLE | LOCK_PITCH;
-    locks[4].voice = presets[0];
+    locks[4].voice = presets[0].voice;
     assert(storage_save_locks(7, locks));
     assert(storage_load_locks(7, locks));
     assert(locks[4].flags == 5 && locks[4].voice.bit_depth == 2 && !locks[0].flags);
     assert(storage_load_locks(1, locks) && !locks[0].flags && !locks[4].flags);
-    for (unsigned i = 9; i < 12; ++i) {
-        locks[i].flags = LOCK_SAMPLE;
-        locks[i].voice = presets[0];
-    }
+    locks[9].flags = LOCK_SAMPLE;
+    locks[9].voice = presets[0].voice;
     assert(storage_save_locks(8, locks));
     assert(storage_load_locks(8, locks));
-    for (unsigned i = 9; i < 12; ++i)
-        assert(locks[i].flags == LOCK_SAMPLE && locks[i].voice.pitch == 117);
+    assert(locks[9].flags == LOCK_SAMPLE && locks[9].voice.pitch == 117);
     assert(storage_save_startup(7, 1));
     unsigned start_bank, start_preset;
     assert(storage_load_startup(&start_bank, &start_preset));
@@ -156,7 +169,7 @@ int main(void) {
     assert(storage_save_startup(7, 1) && previous_writes == writes);
 
     assert(storage_load_bank(1, &before));
-    uint32_t host_offset = find_bytes("S:Rock on!");
+    uint32_t host_offset = find_bytes("S:zero");
     assert(storage_begin_edit());
     assert(!storage_is_ready() && storage_edit_active() && storage_host_ready());
     assert(!storage_load_bank(1, &bank));
@@ -165,18 +178,18 @@ int main(void) {
     assert(!storage_save_presets(presets, mask));
     assert(!storage_load_locks(1, locks));
     assert(!storage_save_locks(1, locks));
-    assert(flash_disk_write(host_offset, "S:TEST OK!", strlen("S:TEST OK!")));
+    assert(flash_disk_write(host_offset, "S:TEST", strlen("S:TEST")));
     assert(storage_host_eject());
     assert(!storage_host_ready() && storage_edit_active());
     assert(!storage_load_bank(1, &bank));
     storage_service_remount();
     assert(!storage_edit_active() && storage_is_ready());
     assert(storage_reload_pending() && !storage_reload_pending());
-    assert(storage_load_bank(1, &bank) && !strcmp(bank.item[9].text, "TEST OK!"));
+    assert(storage_load_bank(1, &bank) && !strcmp(bank.item[9].text, "TEST"));
     assert(storage_init()); /* Reboot must preserve host edits and stored settings. */
     diagnostic = storage_get_diagnostics();
     assert(diagnostic.mount_result == FR_OK && !diagnostic.blank_checked && !diagnostic.provision_attempted);
-    assert(storage_load_bank(1, &bank) && !strcmp(bank.item[9].text, "TEST OK!"));
+    assert(storage_load_bank(1, &bank) && !strcmp(bank.item[9].text, "TEST"));
     assert(storage_load_startup(&start_bank, &start_preset) && start_bank == 7 && start_preset == 1);
 
     fixture("phrases_2.txt", " # comment\r\n p: AY4 AEM \r\nPlain text\nS: \n");
@@ -193,7 +206,8 @@ int main(void) {
             "2,72,96,128,128,22050,4\n2,72,97,128,128,22050,3\n"
             "1,9999,96,128,128,22050,8\nBAD\n");
     assert(storage_load_presets(presets, &mask) && mask == 3);
-    assert(presets[0].bit_depth == 8 && presets[1].pitch == 97 && presets[1].bit_depth == 3);
+    assert(presets[0].voice.bit_depth == 8 && presets[0].delay_ms == 0 &&
+           presets[1].voice.pitch == 97 && presets[1].voice.bit_depth == 3);
     assert(f_rename("presets.txt", "presets.txt.bak") == FR_OK);
     assert(storage_load_presets(presets, &mask) && mask == 3);
     assert(storage_save_presets(presets, mask));
@@ -209,7 +223,7 @@ int main(void) {
     assert(diagnostic.mount_result == FR_NO_FILESYSTEM && diagnostic.blank_checked);
     assert(!diagnostic.initially_blank && !diagnostic.provision_attempted);
     assert(writes == previous_writes);
-    assert(storage_load_bank(1, &bank) && !strcmp(bank.item[9].text, "Rock on!"));
+    assert(storage_load_bank(1, &bank) && !strcmp(bank.item[9].text, "zero"));
     assert(!storage_save_startup(1, 0));
     assert(storage_begin_edit() && storage_host_ready());
     previous_writes = writes;
@@ -220,11 +234,11 @@ int main(void) {
     assert(storage_format_factory());
     assert(storage_is_ready() && storage_get_diagnostics().mount_result == FR_OK);
     assert(storage_reload_pending());
-    for (unsigned i = 1; i <= 12; ++i)
-        assert(storage_load_bank(i, &bank) && bank.count == 12);
+    for (unsigned i = 1; i <= 10; ++i)
+        assert(storage_load_bank(i, &bank) && bank.count == 10);
     assert(storage_load_startup(&start_bank, &start_preset) && start_bank == 3 && start_preset == 1);
-    assert(storage_load_presets(presets, &mask) && mask == 0xfff);
-    assert(presets[0].pitch == 96 && presets[4].bit_depth == 1);
+    assert(storage_load_presets(presets, &mask) && mask == 0x3ff);
+    assert(presets[0].voice.pitch == 96 && presets[4].voice.bit_depth == 1 && presets[7].delay_bits == 3);
     assert(storage_init() && storage_is_ready());
     puts("Storage parser, FAT persistence, host ownership and recovery tests passed.");
     return 0;

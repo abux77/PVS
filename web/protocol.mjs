@@ -52,7 +52,7 @@ export function parseBank(line) {
   const match=/^PVS BANK 1 (\d+) (\d+) (-1|\d+)$/.exec(line.trim());
   if(!match)return null;
   const [bank,revision,playing]=match.slice(1).map(Number);
-  if(bank<1||bank>12||revision>0xffffffff||playing>11)return null;
+  if(bank<1||bank>10||revision>0xffffffff||playing>9)return null;
   return {bank,revision,playing};
 }
 export function parsePhrase(line) {
@@ -60,7 +60,7 @@ export function parsePhrase(line) {
   if(!match)return null;
   const [bank,revision,key,chunk,length]=match.slice(1,6).map(Number);
   const kind=match[6],locks=Number(match[7]),hex=match[8];
-  if(bank<1||bank>12||revision>0xffffffff||key>11||chunk>7||length>383)return null;
+  if(bank<1||bank>10||revision>0xffffffff||key>9||chunk>7||length>383)return null;
   const expected=Math.max(0,Math.min(48,length-chunk*48));
   if(hex==='-'?expected!==0:hex.length!==expected*2)return null;
   if(kind==='E'&&(length||locks))return null;

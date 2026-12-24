@@ -137,7 +137,7 @@ int main(void) {
     /* Exercise every supplied editable phrase through the actual wrapper,
      * reciter, parser and vendored C renderer with sanitizer instrumentation. */
     reset();
-    for (unsigned bank = 1; bank <= 12; ++bank) {
+    for (unsigned bank = 1; bank <= 10; ++bank) {
         char path[64], line[2048];
         snprintf(path, sizeof path, "data/phrases_%u.txt", bank);
         FILE *file = fopen(path, "r");

@@ -28,11 +28,11 @@ test('parameter values, ownership and rejection results are validated',()=>{
 
 test('bank and phrase packets validate lengths, keys, locks and empty slots',()=>{
   assert.deepEqual(parseBank('PVS BANK 1 5 42 -1'),{bank:5,revision:42,playing:-1});
-  assert.equal(parseBank('PVS BANK 1 13 42 0'),null);
-  assert.equal(parseBank('PVS BANK 1 1 42 12'),null);
+  assert.equal(parseBank('PVS BANK 1 11 42 0'),null);
+  assert.equal(parseBank('PVS BANK 1 1 42 10'),null);
   const phrase=parsePhrase('PVS PHRASE 1 5 42 0 0 5 S 7 48454c4c4f');
   assert.equal(new TextDecoder().decode(phrase.bytes),'HELLO');assert.equal(phrase.locks,7);
-  assert.equal(parsePhrase('PVS PHRASE 1 5 42 11 0 0 E 0 -').kind,'E');
+  assert.equal(parsePhrase('PVS PHRASE 1 5 42 9 0 0 E 0 -').kind,'E');
   assert.equal(parsePhrase('PVS PHRASE 1 5 42 0 7 5 S 0 -').bytes.length,0);
-  for(const line of ['PVS PHRASE 1 5 42 12 0 0 E 0 -','PVS PHRASE 1 5 42 0 0 5 S 0 00','PVS PHRASE 1 5 42 0 0 0 E 1 -','PVS PHRASE 1 5 42 0 0 384 S 0 00'])assert.equal(parsePhrase(line),null);
+  for(const line of ['PVS PHRASE 1 5 42 10 0 0 E 0 -','PVS PHRASE 1 5 42 0 0 5 S 0 00','PVS PHRASE 1 5 42 0 0 0 E 1 -','PVS PHRASE 1 5 42 0 0 384 S 0 00'])assert.equal(parsePhrase(line),null);
 });

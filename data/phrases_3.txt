@@ -3,43 +3,37 @@
 #   4 5 6 B
 #   7 8 9 C
 #   * 0 # D
-# Phrase order: 1,2,3,4,5,6,7,8,9,*,0,#.
-# A=Sample B=Preset/bank C=Chromatic D=Voice; A+D=USB edit.
+# Phrase order: 1,2,3,4,5,6,7,8,9,0.
+# A=Voice B=Sample C=Chromatic D=Bank/preset *=Delay #=Delay FX; A+D=USB edit.
 # Comments label the NEXT phrase; non-comment line order assigns keys.
 # S: ordinary text; P: SAM phonemes.
 
 # Key 1
-P:FAYBEHR NEHTIHKS KOHRPOHREYTIYAXN
+S:one
 
 # Key 2
-P:FAYBEHR NEHTIHKS KOHRPOHREYTIYAXN
+S:two
 
 # Key 3
-P:FAYBEHR NEHTIHKS KOHRPOHREYTIYAXN
+S:three
 
 # Key 4
-P:FAYBEHR NEHTIHKS KOHRPOHREYTIYAXN
+S:four
 
 # Key 5
-P:FAYBEHR NEHTIHKS KOHRPOHREYTIYAXN
+S:five
 
 # Key 6
-P:FAYBEHR NEHTIHKS KOHRPOHREYTIYAXN
+S:six
 
 # Key 7
-P:FAYBEHR NEHTIHKS KOHRPOHREYTIYAXN
+S:seven
 
 # Key 8
-P:FAYBEHR NEHTIHKS KOHRPOHREYTIYAXN
+S:eight
 
 # Key 9
-P:FAYBEHR NEHTIHKS KOHRPOHREYTIYAXN
-
-# Key *
-P:FAYBEHR NEHTIHKS KOHRPOHREYTIYAXN
+S:nine
 
 # Key 0
-P:FAYBEHR NEHTIHKS KOHRPOHREYTIYAXN
-
-# Key #
-P:FAYBEHR NEHTIHKS KOHRPOHREYTIYAXN
+S:zero

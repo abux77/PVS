@@ -56,7 +56,7 @@ private slots:
         Backend backend(false);
         backend.setConnectedForTest(true);
 
-        // Phrase keys 1..9, *, 0, # across multiple PVS firmware log formats.
+        // Phrase keys 1..9, 0 across multiple PVS firmware log formats.
         backend.processSerialLine("1: HELLO WORLD (locks:0)");
         backend.processSerialLine("2: TEST PHRASE (locks:3)");
         backend.processSerialLine("No phrase assigned to key 3");
@@ -65,12 +65,12 @@ private slots:
         backend.processSerialLine("PRESET 6 STORED");
         backend.processSerialLine("PRESET 7 IS EMPTY");
         backend.processSerialLine("VOICE LOCK key 8: release stores; hold2s clears");
-        backend.processSerialLine("Phrase bank 9 loaded (12 phrases)");
-        backend.processSerialLine("*: ROBOT VOICE (locks:0)");
+        backend.processSerialLine("Phrase bank 9 loaded (10 phrases)");
         backend.processSerialLine("0: ZERO (locks:0)");
-        backend.processSerialLine("#: HASH (locks:0)");
 
-        // Mode keys A, B, C, D (including build 30 BANK MODE and PRESET chord logs).
+        // Dedicated delay keys (*, #) and mode keys A, B, C, D.
+        backend.processSerialLine("DELAY MODE ON");
+        backend.processSerialLine("DELAY FX MODE ON");
         backend.processSerialLine("VOICE MODE ON");
         backend.processSerialLine("SAMPLE MODE ON");
         backend.processSerialLine("PITCH MODE ON");
@@ -91,14 +91,14 @@ private slots:
         build30.processSerialLine("DELAY MODE ON");
         build30.processSerialLine("PVS PARAMS 1 72 96 128 128 22050 8 0 0 0 1 7 ok");
         QCOMPARE(build30.keysTestedCount(), 2);
-        QCOMPARE(build30.pvsModeName(), QString("Delay (B)"));
+        QCOMPARE(build30.pvsModeName(), QString("Delay (*)"));
         QCOMPARE(build30.pot1Param(), QString("Delay Time"));
         QCOMPARE(build30.pot2Param(), QString("Delay Feedback"));
 
         build30.processSerialLine("DELAY FX MODE ON");
         build30.processSerialLine("PVS PARAMS 1 72 96 128 128 22050 8 0 0 0 1 8 ok");
-        QCOMPARE(build30.keysTestedCount(), 2);
-        QCOMPARE(build30.pvsModeName(), QString("Delay FX (B)"));
+        QCOMPARE(build30.keysTestedCount(), 3);
+        QCOMPARE(build30.pvsModeName(), QString("Delay FX (#)"));
         QCOMPARE(build30.pot1Param(), QString("Delay Mix"));
         QCOMPARE(build30.pot2Param(), QString("Delay Bits"));
     }

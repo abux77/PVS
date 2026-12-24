@@ -5,8 +5,8 @@ PVS PRINTED KEYPAD
  7  8  9  C
  *  0  #  D
 
-Phrase files now follow the printed keys in this order:
-1, 2, 3, 4, 5, 6, 7, 8, 9, *, 0, #.
+Phrase files follow the printed phrase keys in this order:
+1, 2, 3, 4, 5, 6, 7, 8, 9, 0 (10 phrases per bank).
 Each nonempty, noncomment phrase line takes the next key. For example:
 
 # Key 1
@@ -15,35 +15,34 @@ S:Hello
 S:Goodbye
 
 Comments are only labels; file order assigns keys. The factory phrase files
-are already reordered. Serial playback messages use the exact label, e.g.:
+are already updated. Serial playback messages use the exact label, e.g.:
 7: SAYBEHR NEHTIHKS KOHRPOHREYTIYAXN (locks:0)
 
-B = Sample rate / bit depth
+A = Voice (Speed/Pitch <-> Mouth/Throat)
+B = Sample rate / bit depth (toggles back to last mode)
+* = Delay time / feedback (toggles back to last mode)
+# = Delay FX mix / delay bit depth (toggles back to last mode)
+C = Chromatic mode (keys 1-9, 0 play C-A)
 D = Bank mode (compact OLED phrase list, pot 2 scrolls, pot 1 pans); hold with a phrase key to recall (tap) or store (hold 2s) presets
-C = Chromatic mode
-A = Voice mouth / throat
 A+D = USB editing; release both, edit/save, then eject to resume.
 
 LOCK AND PRESET FILES
 --------------------
-Use the printed key as the first CSV field, including *, 0 and #:
+Use the printed key (1-9 or 0) as the first CSV field:
 
 # key,flags,speed,pitch,mouth,throat,sample_rate,bit_depth
 7,7,72,96,128,128,22050,8
-*,4,72,96,128,128,16000,3
 0,4,72,96,128,128,22050,8
-#,4,72,96,128,128,22050,8
 
-A row beginning '#,' is a hash-key record, not a comment. '# key,...' is a
-comment. Presets use the same key labels but omit the flags column.
-The numeric aliases 10,11,12 still load as *,0,#; saves use printed labels.
+Presets use the same key labels but omit the flags column.
+The numeric alias 10 still loads as 0; saves use printed labels.
 
-Banks keep filenames phrases_1.txt through phrases_12.txt, with matching
-locks_N.txt. Tap D to enter Bank mode and press 1-9 for banks 1-9 or *,0,# for
-10-12 (tap D again to exit). Hold D + 1-9,*,0,# to recall (tap) or store (hold
-2s) presets. Chromatic notes C through B follow that
-same key order. startup_state.txt keeps numeric bank/preset indexes; preset
-10/11/12 means */0/# and preset 0 means no recalled startup preset.
+Banks use filenames phrases_1.txt through phrases_10.txt, with matching
+locks_N.txt. Tap D to enter Bank mode and press 1-9 for banks 1-9 or 0 for
+bank 10 (tap D again to return to the previous mode). Hold D + 1-9,0 to recall
+(tap) or store (hold 2s) presets. Chromatic notes C through A follow that
+same key order. startup_state.txt keeps numeric bank/preset indexes (1-10);
+preset 10 means key 0 and preset 0 means no recalled startup preset.
 
 ONE-TIME UPDATE OF EXISTING FILES
 -------------------------------

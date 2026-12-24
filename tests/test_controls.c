@@ -36,22 +36,32 @@ static void (*word_callback)(void *), (*service_callback)(void *);
 static void *word_context, *service_context;
 static void (*during_word)(unsigned word_index);
 static unsigned within_speech_word;
-static sam_voice_t disk_presets[12];
+static pvs_preset_t disk_presets[PVS_PHRASE_KEYS];
 static uint16_t disk_preset_mask;
-static phrase_lock_t disk_locks[12][12];
+static phrase_lock_t disk_locks[PVS_PHRASE_KEYS][PVS_PHRASE_KEYS];
 static unsigned disk_bank = 1, disk_preset;
-static bool disk_bank_available[12];
+static bool disk_bank_available[PVS_PHRASE_KEYS];
 static bool edit_request, edit_active, reload_ready;
 static bool format_request;
 static unsigned formats;
 static unsigned edit_entries;
 static void (*status_callback)(void);
-static unsigned mock_phrase_count=12;
+static unsigned mock_phrase_count=PVS_PHRASE_KEYS;
 static char bank_one_text[PVS_MAX_PHRASE] = "hello world";
 
 static sam_voice_t voice_values(uint8_t speed, uint8_t pitch, uint8_t mouth,
                                 uint8_t throat, uint32_t rate, uint8_t bits) {
     return (sam_voice_t){speed, pitch, mouth, throat, rate, bits};
+}
+static pvs_preset_t preset_values(uint8_t speed, uint8_t pitch, uint8_t mouth,
+                                  uint8_t throat, uint32_t rate, uint8_t bits,
+                                  uint16_t delay_ms, uint8_t delay_fb,
+                                  uint8_t delay_mix, uint8_t delay_bits) {
+    return (pvs_preset_t){
+        .voice = voice_values(speed, pitch, mouth, throat, rate, bits),
+        .delay_ms = delay_ms, .delay_feedback = delay_fb,
+        .delay_mix = delay_mix, .delay_bits = delay_bits
+    };
 }
 
 void matrix_init(void) {}
@@ -138,11 +148,11 @@ void storage_set_status_callback(void (*callback)(void)) { status_callback = cal
 bool storage_is_ready(void) { return !edit_active; }
 bool storage_load_bank(unsigned bank, phrase_bank_t *out) {
     assert(!audio_busy && !edit_active);
-    if (bank < 1 || bank > 12 || !disk_bank_available[bank - 1]) return false;
+    if (bank < 1 || bank > PVS_PHRASE_KEYS || !disk_bank_available[bank - 1]) return false;
     ++phrase_loads;
     memset(out, 0, sizeof *out);
     out->count = mock_phrase_count;
-    for (unsigned i = 0; i < 12; ++i) {
+    for (unsigned i = 0; i < PVS_PHRASE_KEYS; ++i) {
         out->item[i].kind = PHRASE_SAY;
         snprintf(out->item[i].text, sizeof out->item[i].text, "bank%u phrase%u", bank, i + 1);
     }
@@ -151,20 +161,20 @@ bool storage_load_bank(unsigned bank, phrase_bank_t *out) {
     snprintf(out->item[1].text, sizeof out->item[1].text, "/HEH4LOW WER4LD");
     return true;
 }
-bool storage_load_presets(sam_voice_t out[12], uint16_t *mask) {
+bool storage_load_presets(pvs_preset_t out[PVS_PHRASE_KEYS], uint16_t *mask) {
     assert(!audio_busy && !edit_active);
     memcpy(out, disk_presets, sizeof disk_presets); *mask = disk_preset_mask; return true;
 }
-bool storage_save_presets(const sam_voice_t in[12], uint16_t mask) {
+bool storage_save_presets(const pvs_preset_t in[PVS_PHRASE_KEYS], uint16_t mask) {
     assert(!audio_busy && !edit_active);
     memcpy(disk_presets, in, sizeof disk_presets); disk_preset_mask = mask; ++preset_writes; return true;
 }
-bool storage_load_locks(unsigned bank, phrase_lock_t out[12]) {
-    assert(!audio_busy && !edit_active && bank >= 1 && bank <= 12);
+bool storage_load_locks(unsigned bank, phrase_lock_t out[PVS_PHRASE_KEYS]) {
+    assert(!audio_busy && !edit_active && bank >= 1 && bank <= PVS_PHRASE_KEYS);
     memcpy(out, disk_locks[bank - 1], sizeof disk_locks[0]); return true;
 }
-bool storage_save_locks(unsigned bank, const phrase_lock_t in[12]) {
-    assert(!audio_busy && !edit_active && bank >= 1 && bank <= 12);
+bool storage_save_locks(unsigned bank, const phrase_lock_t in[PVS_PHRASE_KEYS]) {
+    assert(!audio_busy && !edit_active && bank >= 1 && bank <= PVS_PHRASE_KEYS);
     memcpy(disk_locks[bank - 1], in, sizeof disk_locks[0]); ++lock_writes; return true;
 }
 bool storage_load_startup(unsigned *bank, unsigned *preset) {
@@ -186,7 +196,7 @@ bool storage_edit_active(void) { return edit_active; }
 bool storage_reload_pending(void) { bool result = reload_ready; reload_ready = false; return result; }
 
 static void boot(void) {
-    for (unsigned i = 0; i < 12; ++i) disk_bank_available[i] = true;
+    for (unsigned i = 0; i < PVS_PHRASE_KEYS; ++i) disk_bank_available[i] = true;
     pvs_init();
     assert(storage_initializations == 1 && status_callback);
 }
@@ -218,11 +228,13 @@ static void lock_short(unsigned modifier, unsigned phrase) { press(modifier); ta
 
 static void test_startup(void) {
     disk_bank = 2; disk_preset = 3; disk_preset_mask = 1u << 2;
-    disk_presets[2] = voice_values(80, 90, 100, 110, 16000, 5);
+    disk_presets[2] = preset_values(80, 90, 100, 110, 16000, 5, 320, 75, 60, 4);
     boot();
     assert(rendered_voice.speed == 80 && rendered_voice.pitch == 90);
     assert(rendered_voice.mouth == 100 && rendered_voice.throat == 110);
     assert(rendered_voice.sample_rate == 16000 && rendered_voice.bit_depth == 5);
+    assert(rendered_delay_ms == 320 && rendered_delay_fb == 75 &&
+           rendered_delay_mix == 60 && rendered_delay_bits == 4);
     assert(startup_writes == 0 && speech_calls == 0);
     tap(1);
     assert(spoken_count == 2 && !strcmp(spoken[0].text, "bank2"));
@@ -259,11 +271,11 @@ static void test_modes_pickup(void) {
     clear_spoken(); tap(1);
     assert(spoken[0].voice.sample_rate == 8000 && spoken[0].voice.bit_depth == 1);
     assert(spoken[0].voice.pitch == 255 && spoken[0].voice.mouth == 255);
-    tap(14); pair(0, 0, 0, 255); pair(4, 0, 0, 0); /* Voice/Pitch -> Sample */
-    tap(14); pair(0, 180, 0, 255); /* Sample -> Delay */
-    tap(14); pair(0, 0, 220, 255); /* Delay -> Delay FX */
-    tap(14); pair(0, 0, 0, 255); /* Delay FX -> Sample */
-    tap(13); pair(0, 0, 0, 0); /* Sample -> Voice (Speed/Pitch) */
+    tap(14); pair(0, 0, 0, 255); pair(4, 0, 0, 0); /* Pitch -> Sample */
+    tap(11); pair(0, 180, 0, 255); /* Sample -> Delay (*) */
+    tap(12); pair(0, 0, 220, 255); /* Delay -> Delay FX (#) */
+    tap(12); pair(0, 180, 0, 255); /* Delay FX -> last mode (Delay) */
+    tap(11); pair(0, 0, 0, 0); /* Delay -> Voice (Speed/Pitch) */
     clear_spoken(); tap(1);
     assert(spoken[0].voice.sample_rate == 8000 && spoken[0].voice.bit_depth == 1);
 }
@@ -308,40 +320,55 @@ static void test_word_modulation(void) {
 }
 
 static void test_chromatic_last(void) {
-    boot(); tap(15); tap(12); assert(spoken_count == 0); tap(15);
+    boot(); tap(15); tap(10); assert(spoken_count == 0); tap(15);
     tap(2); assert(spoken[0].phonetic && !strcmp(spoken[0].text, "/HEH4LOW"));
     select_bank(2);
     tap(15);
-    clear_spoken(); tap(12);
+    clear_spoken(); tap(10);
     assert(spoken[0].phonetic && !strcmp(spoken[0].text, "/HEH4LOW"));
-    assert(spoken[0].voice.pitch == 51); /* round(96 * 0.529732) */
+    assert(spoken[0].voice.pitch == 57); /* round(96 * 2^(-9/12)) for key 0 (A) */
     assert(rendered_voice.pitch == 96);
-    clear_spoken(); tap(12); assert(spoken[0].voice.pitch == 51);
+    clear_spoken(); tap(10); assert(spoken[0].voice.pitch == 57);
     clear_spoken(); tap(1); assert(spoken[0].voice.pitch == 96);
+    /* * and # switch to Delay / Delay FX even from Chromatic and toggle back to Chromatic. */
+    pvs_controls_t ctrl;
+    tap(11); pvs_controls_read(&ctrl); assert(ctrl.mode == 7);
+    tap(11); pvs_controls_read(&ctrl); assert(ctrl.mode == 3);
+    tap(12); pvs_controls_read(&ctrl); assert(ctrl.mode == 8);
+    tap(12); pvs_controls_read(&ctrl); assert(ctrl.mode == 3);
     assert(disk_bank == 2 && startup_writes == 1);
 }
 
 static void test_presets(void) {
     disk_preset_mask = 1u << 1;
-    disk_presets[1] = voice_values(77, 88, 99, 111, 12350, 4);
+    disk_presets[1] = preset_values(77, 88, 99, 111, 12350, 4, 280, 85, 65, 3);
     boot();
-    /* Hold D + tap key recalls preset without entering bank mode. */
+    /* Hold D + tap key recalls preset (voice + delay) without entering bank mode. */
     recall_preset_chord(2); pair(2, 0, 0, 0);
     assert(disk_preset == 2 && startup_writes == 1);
     assert(spoken_count == 2 && !strcmp(spoken[0].text, "Preset") && !strcmp(spoken[1].text, "loaded"));
     assert(spoken[0].voice.speed == 77 && spoken[0].voice.bit_depth == 4);
+    assert(rendered_delay_ms == 280 && rendered_delay_fb == 85 &&
+           rendered_delay_mix == 65 && rendered_delay_bits == 3);
     clear_spoken(); tap(1);
     assert(spoken[0].voice.pitch == 88); /* Recall re-arms both pots. */
-    /* Hold D + hold key >= 2s stores preset; releasing does not recall or enter bank mode. */
+    /* Adjust delay params via MIDI CC, then hold D + hold key >= 2s to store full preset. */
+    pvs_midi_cc(26, 64); pvs_midi_cc(27, 127); pvs_midi_cc(28, 127); pvs_midi_cc(29, 0);
     press(16); press(3); tick(1999); assert(preset_writes == 0);
     tick(1); assert(preset_writes == 1 && (disk_preset_mask & (1u << 2)));
-    assert(disk_presets[2].speed == 77 && disk_presets[2].sample_rate == 12350);
+    assert(disk_presets[2].voice.speed == 77 && disk_presets[2].voice.sample_rate == 12350);
+    assert(disk_presets[2].delay_ms >= 500 && disk_presets[2].delay_feedback == 120 &&
+           disk_presets[2].delay_mix == 100 && disk_presets[2].delay_bits == 1);
     assert(!strcmp(spoken[spoken_count - 1].text, "stored"));
     unsigned calls_after_store = speech_calls;
     release(3); release(16); pair(2, 0, 0, 0);
     assert(speech_calls == calls_after_store);
+    /* Recalling preset 2 restores its delay settings cleanly. */
+    recall_preset_chord(2);
+    assert(rendered_delay_ms == 280 && rendered_delay_fb == 85 &&
+           rendered_delay_mix == 65 && rendered_delay_bits == 3);
     /* Empty preset chord does not speak or enter bank mode. */
-    unsigned calls = speech_calls; recall_preset_chord(12);
+    unsigned calls = speech_calls; recall_preset_chord(10);
     assert(speech_calls == calls); pair(2, 0, 0, 0);
     /* Bare tap D enters bank mode and tapping D again cancels it. */
     tap(16); pair(2, 0, 255, 0);
@@ -351,7 +378,7 @@ static void test_presets(void) {
 static void test_bank_browser(void) {
     snprintf(bank_one_text, sizeof bank_one_text, "a very long phrase for horizontal panning test");
     disk_preset_mask = 1u << 0;
-    disk_presets[0] = voice_values(60, 80, 100, 120, 16000, 6);
+    disk_presets[0] = preset_values(60, 80, 100, 120, 16000, 6, 0, 50, 50, 8);
     boot(); tick(3100);
     assert(!bank_screen_active);
     /* Tap D enters persistent Bank Mode and displays bank 1 phrases starting at 0,0. */
@@ -359,14 +386,14 @@ static void test_bank_browser(void) {
     pair(2, 0, 255, 0);
     pvs_controls_t ctrl; pvs_controls_read(&ctrl);
     assert(ctrl.mode == 4 && ctrl.hardware_mask == 0);
-    assert(bank_screen_active && bank_screen_bank == 1 && bank_screen_count == 12);
+    assert(bank_screen_active && bank_screen_bank == 1 && bank_screen_count == 10);
     assert(bank_screen_row == 0 && bank_screen_col == 0);
     assert(!strcmp(bank_screen_first, bank_one_text));
-    /* Pot 2 scrolls rows (0..6) and Pot 1 pans horizontally after pickup, without touching voice. */
+    /* Pot 2 scrolls rows (0..4) and Pot 1 pans horizontally after pickup, without touching voice. */
     raw2 = 32768 + 799; tick(60);
     assert(bank_screen_row == 0);
     raw2 = 65535; tick(60);
-    assert(bank_screen_row == 6);
+    assert(bank_screen_row == 4);
     raw2 = 0; tick(60);
     assert(bank_screen_row == 0);
     raw1 = 65535; tick(60);
@@ -378,6 +405,11 @@ static void test_bank_browser(void) {
     pair(2, 0, 255, 0);
     assert(disk_bank == 2 && startup_writes == 1 && speech_calls == 0);
     assert(bank_screen_active && bank_screen_bank == 2 && bank_screen_row == 0 && bank_screen_col == 0);
+    /* * and # switch to Delay / Delay FX from Bank Mode and toggle back to Bank Mode. */
+    tap(11); tick(60); pvs_controls_read(&ctrl); assert(ctrl.mode == 7 && !bank_screen_active);
+    tap(11); tick(60); pvs_controls_read(&ctrl); assert(ctrl.mode == 4 && bank_screen_active && bank_screen_bank == 2);
+    tap(12); tick(60); pvs_controls_read(&ctrl); assert(ctrl.mode == 8 && !bank_screen_active);
+    tap(12); tick(60); pvs_controls_read(&ctrl); assert(ctrl.mode == 4 && bank_screen_active && bank_screen_bank == 2);
     /* Hold D + tap key inside Bank Mode recalls preset without leaving Bank Mode. */
     recall_preset_chord(1);
     pair(2, 0, 255, 0);
@@ -401,8 +433,8 @@ static void test_locks(void) {
     raw1 = 65535; raw2 = 0; tap(1);
     assert(spoken[0].voice.speed == 72 && spoken[0].voice.pitch == 96);
     assert(rendered_voice.speed == 1 && rendered_voice.pitch == 10); /* Base preflight survives lock. */
-    tap(15); clear_spoken(); tap(12);
-    assert(spoken[0].voice.pitch == 51); /* Chromatic offset uses locked base. */
+    tap(15); clear_spoken(); tap(10);
+    assert(spoken[0].voice.pitch == 57); /* Chromatic offset uses locked base. */
     tap(15);
     press(15); press(1); tick(1999); assert(disk_locks[0][0].flags == 7);
     tick(1); assert(disk_locks[0][0].flags == (LOCK_VOICE | LOCK_SAMPLE));
@@ -454,7 +486,7 @@ static void test_edit(void) {
 
 static void test_bank_priority(void) {
     disk_preset_mask = 1u << 1;
-    disk_presets[1] = voice_values(70, 90, 128, 128, 22050, 8);
+    disk_presets[1] = preset_values(70, 90, 128, 128, 22050, 8, 0, 50, 50, 8);
     boot(); press(16); press(14); tap(2); release(14); release(16);
     assert(disk_preset == 2 && lock_writes == 1); /* Clear all, then D preset priority over B lock. */
     assert(disk_locks[0][1].flags == 0);
@@ -524,47 +556,48 @@ static void test_edit_chord(void) {
 
 static void test_exclusive_modes(void) {
     boot();
-    const uint8_t colors[4][3] = {{0,0,255}, {0,255,0}, {255,0,0}, {255,255,255}};
-    const unsigned keys[4] = {14, 16, 15, 13};
-    for (unsigned from = 0; from < 4; ++from) {
-        for (unsigned to = 0; to < 4; ++to) {
+    /* Test all 6 mode keys: B (Sample), * (Delay), # (Delay FX), D (Bank), C (Pitch), A (Voice). */
+    const unsigned keys[6] = {14, 11, 12, 16, 15, 13};
+    const uint8_t expected_modes[6] = {2, 7, 8, 4, 3, 1};
+    const unsigned led_start[6] = {0, 0, 0, 2, 4, 6};
+    const uint8_t colors[6][3] = {
+        {0, 0, 255}, {180, 0, 255}, {0, 220, 255},
+        {0, 255, 0}, {255, 0, 0}, {255, 255, 255}
+    };
+    pvs_controls_t ctrl;
+    for (unsigned from = 0; from < 6; ++from) {
+        for (unsigned to = 0; to < 6; ++to) {
+            /* Start cleanly in Voice (Speed/Pitch). */
+            pvs_controls_read(&ctrl);
+            if (ctrl.mode != 0) tap(13);
+            pvs_controls_read(&ctrl);
+            assert(ctrl.mode == 0);
+
             tap(keys[from]);
+            pvs_controls_read(&ctrl);
+            assert(ctrl.mode == expected_modes[from]);
+            pair(led_start[from], colors[from][0], colors[from][1], colors[from][2]);
+
             tap(keys[to]);
-            if (from == 0 && to == 0) {
-                /* B cycles Sample -> Delay (purple) -> Delay FX (cyan) -> Sample (blue). */
-                pair(0, 180, 0, 255);
-                for (unsigned i = 1; i < 4; ++i) pair(i * 2, 0, 0, 0);
-                tap(14); /* Delay -> Delay FX (cyan). */
-                pair(0, 0, 220, 255);
-                for (unsigned i = 1; i < 4; ++i) pair(i * 2, 0, 0, 0);
-                tap(14); /* Delay FX -> Sample (blue). */
-                pair(0, 0, 0, 255);
-                for (unsigned i = 1; i < 4; ++i) pair(i * 2, 0, 0, 0);
-                tap(13); /* Sample -> Voice (Speed/Pitch, all LEDs off). */
-                for (unsigned i = 0; i < 4; ++i) pair(i * 2, 0, 0, 0);
-                continue;
-            }
-            if (to == 3) {
+            pvs_controls_read(&ctrl);
+            if (to == 5) {
                 /* Tapping A from any other mode (or from Voice Mouth/Throat) lands on Voice Speed/Pitch. */
+                assert(ctrl.mode == 0);
                 for (unsigned i = 0; i < 4; ++i) pair(i * 2, 0, 0, 0);
-                if (from != 3) {
-                    /* Second tap of A cycles to Voice Mouth/Throat (white), third back to Speed/Pitch. */
-                    tap(13);
-                    pair(6, 255, 255, 255);
-                    for (unsigned i = 0; i < 3; ++i) pair(i * 2, 0, 0, 0);
-                    tap(13);
-                    for (unsigned i = 0; i < 4; ++i) pair(i * 2, 0, 0, 0);
-                }
                 continue;
             }
-            for (unsigned i = 0; i < 4; ++i) {
-                bool active = from != to && i == to;
-                pair(i * 2, active ? colors[i][0] : 0,
-                     active ? colors[i][1] : 0, active ? colors[i][2] : 0);
-            }
-            if (from != to) {
-                if (to == 0) tap(13); /* Sample -> Voice (Speed/Pitch). */
-                else tap(keys[to]); /* D/C toggle back to Voice (Speed/Pitch). */
+            if (from == to) {
+                /* Tapping active B, *, #, D, or C toggles back to last mode (Voice Speed/Pitch here). */
+                assert(ctrl.mode == 0);
+                for (unsigned i = 0; i < 4; ++i) pair(i * 2, 0, 0, 0);
+            } else {
+                assert(ctrl.mode == expected_modes[to]);
+                pair(led_start[to], colors[to][0], colors[to][1], colors[to][2]);
+                /* Tapping active B, *, #, D, or C again toggles back to the last mode selected (from). */
+                tap(keys[to]);
+                pvs_controls_read(&ctrl);
+                assert(ctrl.mode == expected_modes[from]);
+                pair(led_start[from], colors[from][0], colors[from][1], colors[from][2]);
             }
         }
     }
@@ -576,10 +609,10 @@ static void change_delay_during_word(unsigned word) {
 static void test_delay_mode(void) {
     boot(); tick(3100);
     pvs_controls_t ctrl;
-    /* B cycles Sample -> Delay -> Normal. */
+    /* B selects Sample; * selects Delay (purple); # selects Delay FX (cyan). */
     tap(14); pvs_controls_read(&ctrl); assert(ctrl.mode == 2);
     pair(0, 0, 0, 255);
-    tap(14); tick(60); pvs_controls_read(&ctrl); assert(ctrl.mode == 7);
+    tap(11); tick(60); pvs_controls_read(&ctrl); assert(ctrl.mode == 7);
     pair(0, 180, 0, 255);
     assert(!strcmp(screen[0], "DELAY") && !strcmp(screen[1], "0000 MS") && !strcmp(screen[2], "FDBK 050%"));
     /* Pickup threshold protects delay params until pot moves >= 800 counts. */
@@ -597,8 +630,8 @@ static void test_delay_mode(void) {
     tap(1);
     during_word = NULL;
     assert(rendered_delay_ms >= 490 && rendered_delay_ms <= 505 && rendered_delay_fb == 120);
-    /* Third B tap enters Delay FX (cyan) for Delay Mix & Delay Bit Depth. */
-    tap(14); tick(60); pvs_controls_read(&ctrl); assert(ctrl.mode == 8);
+    /* # enters Delay FX (cyan) for Delay Mix & Delay Bit Depth. */
+    tap(12); tick(60); pvs_controls_read(&ctrl); assert(ctrl.mode == 8);
     pair(0, 0, 220, 255);
     assert(!strcmp(screen[0], "DELAY FX") && !strcmp(screen[1], "MIX 050%") && !strcmp(screen[2], "DLY 8 BIT"));
     /* Pickup threshold protects Delay FX params until pot moves >= 800 counts. */
@@ -616,11 +649,15 @@ static void test_delay_mode(void) {
     tap(1);
     during_word = NULL;
     assert(rendered_delay_mix >= 49 && rendered_delay_mix <= 51 && rendered_delay_bits == 8);
-    /* Fourth B tap wraps back to Sample and retains all delay settings. */
-    tap(14); tick(60); pvs_controls_read(&ctrl); assert(ctrl.mode == 2);
-    pair(0, 0, 0, 255);
+    /* Tapping # again toggles back to last mode (Delay) and retains all delay settings. */
+    tap(12); tick(60); pvs_controls_read(&ctrl); assert(ctrl.mode == 7);
+    pair(0, 180, 0, 255);
     assert(rendered_delay_ms >= 490 && rendered_delay_fb == 120);
     assert(rendered_delay_mix >= 49 && rendered_delay_mix <= 51 && rendered_delay_bits == 8);
+    /* Sample -> * (Delay) -> * toggles back to Sample. */
+    tap(14); pvs_controls_read(&ctrl); assert(ctrl.mode == 2);
+    tap(11); pvs_controls_read(&ctrl); assert(ctrl.mode == 7);
+    tap(11); pvs_controls_read(&ctrl); assert(ctrl.mode == 2);
     /* USB MIDI CC 26 (delay time), CC 27 (feedback), CC 28 (mix), CC 29 (delay bits). */
     pvs_midi_cc(26, 64); pvs_midi_cc(27, 64);
     assert(rendered_delay_ms >= 500 && rendered_delay_ms <= 508);
@@ -634,8 +671,8 @@ static void test_delay_mode(void) {
     pvs_midi_cc(29, 64); assert(rendered_delay_bits == 5);
     pvs_midi_cc(29, 127); assert(rendered_delay_bits == 8);
     /* Other mode buttons exit Sample/Delay/Delay FX cleanly; A enters Voice Speed/Pitch then Mouth/Throat. */
-    tap(14); pvs_controls_read(&ctrl); assert(ctrl.mode == 7);
-    tap(14); pvs_controls_read(&ctrl); assert(ctrl.mode == 8);
+    tap(11); pvs_controls_read(&ctrl); assert(ctrl.mode == 7);
+    tap(12); pvs_controls_read(&ctrl); assert(ctrl.mode == 8);
     tap(13); tick(60); pvs_controls_read(&ctrl); assert(ctrl.mode == 0);
     pair(0, 0, 0, 0); pair(6, 0, 0, 0);
     assert(!strcmp(screen[0], "VOICE") && !strcmp(screen[1], "SPEED 072") && !strcmp(screen[2], "PITCH 096"));
@@ -645,7 +682,7 @@ static void test_delay_mode(void) {
 }
 
 static unsigned mid_speech_modes[4];
-static void tap_b_during_speech(unsigned word) {
+static void tap_modes_during_speech(unsigned word) {
     if (word == 0) {
         /* Press then release B during word 0 -> Sample immediately. */
         matrix_event.down = matrix_event.pressed = (1u << 13);
@@ -657,47 +694,47 @@ static void tap_b_during_speech(unsigned word) {
         pvs_controls_t c; pvs_controls_read(&c); mid_speech_modes[0] = c.mode;
         assert(audio_busy && c.mode == 2);
         pair(0, 0, 0, 255);
-        /* Press then release B again -> Delay immediately without interrupting speech. */
-        matrix_event.down = matrix_event.pressed = (1u << 13);
+        /* Press * -> Delay immediately without interrupting speech. */
+        matrix_event.down = matrix_event.pressed = (1u << 10);
         matrix_event.released = 0;
         service_callback(service_context);
         matrix_event.down = matrix_event.pressed = 0;
-        matrix_event.released = (1u << 13);
+        matrix_event.released = (1u << 10);
         service_callback(service_context);
         pvs_controls_read(&c); mid_speech_modes[1] = c.mode;
         assert(audio_busy && c.mode == 7);
         pair(0, 180, 0, 255);
     } else if (word == 1) {
-        /* Press then release B a third time -> Delay FX immediately. */
-        matrix_event.down = matrix_event.pressed = (1u << 13);
+        /* Press # -> Delay FX immediately without interrupting speech. */
+        matrix_event.down = matrix_event.pressed = (1u << 11);
         matrix_event.released = 0;
         service_callback(service_context);
         matrix_event.down = matrix_event.pressed = 0;
-        matrix_event.released = (1u << 13);
+        matrix_event.released = (1u << 11);
         service_callback(service_context);
         pvs_controls_t c; pvs_controls_read(&c); mid_speech_modes[2] = c.mode;
         assert(audio_busy && c.mode == 8);
         pair(0, 0, 220, 255);
-        /* Press then release B a fourth time -> wraps back to Sample immediately. */
-        matrix_event.down = matrix_event.pressed = (1u << 13);
+        /* Press # again -> toggles back to Delay immediately. */
+        matrix_event.down = matrix_event.pressed = (1u << 11);
         matrix_event.released = 0;
         service_callback(service_context);
         matrix_event.down = matrix_event.pressed = 0;
-        matrix_event.released = (1u << 13);
+        matrix_event.released = (1u << 11);
         service_callback(service_context);
         pvs_controls_read(&c); mid_speech_modes[3] = c.mode;
-        assert(audio_busy && c.mode == 2);
-        pair(0, 0, 0, 255);
+        assert(audio_busy && c.mode == 7);
+        pair(0, 180, 0, 255);
     }
 }
 static void test_mode_switch_during_speech(void) {
     boot();
-    during_word = tap_b_during_speech;
+    during_word = tap_modes_during_speech;
     tap(1);
     during_word = NULL;
     assert(spoken_count == 2);
     assert(mid_speech_modes[0] == 2 && mid_speech_modes[1] == 7 &&
-           mid_speech_modes[2] == 8 && mid_speech_modes[3] == 2);
+           mid_speech_modes[2] == 8 && mid_speech_modes[3] == 7);
 }
 
 static void test_idle_display(void) {
@@ -872,9 +909,9 @@ static void test_midi_controls(void) {
 }
 static void test_midi_notes(void) {
     boot();
-    pvs_midi_note(35,127);pvs_midi_note(48,127);pvs_midi_note(36,0);tick(1);
+    pvs_midi_note(35,127);pvs_midi_note(46,127);pvs_midi_note(47,127);pvs_midi_note(36,0);tick(1);
     assert(!speech_calls);
-    for(unsigned note=36;note<=47;++note){
+    for(unsigned note=36;note<=45;++note){
         clear_spoken();pvs_midi_note((uint8_t)note,100);tick(1);
         assert(spoken_count==2);
         if(note==36)assert(!strcmp(spoken[0].text,"hello"));
@@ -883,8 +920,8 @@ static void test_midi_notes(void) {
     }
     tap(15);clear_spoken();pvs_midi_note(36,127);tick(1);
     assert(!strcmp(spoken[0].text,"hello")); /* Notes always address bank keys. */
-    tap(16);clear_spoken();pvs_midi_note(47,127);tick(1);
-    assert(!strcmp(spoken[1].text,"phrase12") && !preset_writes);
+    tap(16);clear_spoken();pvs_midi_note(45,127);tick(1);
+    assert(!strcmp(spoken[1].text,"phrase10") && !preset_writes);
     clear_spoken();pvs_midi_note(36,127);pvs_midi_note(38,127);tick(1);
     assert(spoken_count==2&&!strcmp(spoken[1].text,"phrase3")); /* Latest note wins. */
 }
@@ -921,7 +958,7 @@ static void test_phrase_metadata(void) {
     boot();pvs_bank_state_t before,after;pvs_bank_read(&before);
     assert(before.bank==1&&before.revision>0&&before.playing==-1);
     pvs_phrase_chunk_t phrase;
-    for(unsigned key=0;key<12;++key){
+    for(unsigned key=0;key<PVS_PHRASE_KEYS;++key){
         assert(pvs_phrase_chunk(key,0,&phrase));
         assert(phrase.bank==1&&phrase.revision==before.revision&&phrase.length>0);
         assert(phrase.kind==(key==1?'P':'S')&&!phrase.locks);
@@ -948,13 +985,13 @@ static void test_phrase_long(void) {
         memcpy(collected+chunk*48,phrase.text,phrase.count);
     }
     assert(!strcmp(collected,bank_one_text));
-    assert(!pvs_phrase_chunk(12,0,&phrase)&&!pvs_phrase_chunk(0,8,&phrase));
+    assert(!pvs_phrase_chunk(10,0,&phrase)&&!pvs_phrase_chunk(0,8,&phrase));
     assert(pvs_phrase_chunk(1,7,&phrase)&&phrase.count==0);
 }
 static void test_phrase_empty(void) {
     mock_phrase_count=3;boot();pvs_phrase_chunk_t phrase;
-    assert(pvs_phrase_chunk(11,0,&phrase)&&phrase.kind=='E'&&!phrase.length&&!phrase.count&&!phrase.locks);
-    assert(!strcmp(pvs_trigger_key(11),"range"));
+    assert(pvs_phrase_chunk(9,0,&phrase)&&phrase.kind=='E'&&!phrase.length&&!phrase.count&&!phrase.locks);
+    assert(!strcmp(pvs_trigger_key(9),"range"));
 }
 
 int main(int argc, char **argv) {
@@ -1021,7 +1058,7 @@ void oled_message(const char *top, const char *middle, const char *bottom) {
 
 void oled_notice(const char *top, const char *middle) { oled_message(top,middle,""); }
 
-void oled_bank_list(unsigned bank, const char *const lines[12], unsigned count,
+void oled_bank_list(unsigned bank, const char *const lines[10], unsigned count,
                     unsigned scroll_row, unsigned scroll_col) {
     bank_screen_active = true;
     bank_screen_bank = bank;
