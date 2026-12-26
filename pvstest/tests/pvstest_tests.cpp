@@ -131,6 +131,30 @@ private slots:
         QCOMPARE(backend.potsPassedCount(), 2);
     }
 
+    void directAdcPotsWorkInBankAndDelayModes() {
+        Backend backend(false);
+        backend.setConnectedForTest(true);
+
+        // Even in Bank (4), Delay (7), and Delay FX (8) modes where PVS PARAMS
+        // reports hardware_mask=0, direct PVS POTS 1 ADC lines track both sweeps.
+        backend.processSerialLine("PVS PARAMS 1 72 96 128 128 22050 8 0 0 0 1 4 ok");
+        backend.processSerialLine("PVS POTS 1 4000 5000 0 4");
+        QVERIFY(backend.rawPotsSupported());
+        QVERIFY(!backend.pot1Active());
+        QVERIFY(!backend.pot2Active());
+        QCOMPARE(backend.pot1Param(), QString("Bank Pan"));
+        QCOMPARE(backend.pot2Param(), QString("Bank Scroll"));
+
+        // Follow-up PVS PARAMS 1 must not clobber direct ADC tracking.
+        backend.processSerialLine("PVS POTS 1 60000 58000 3 4");
+        backend.processSerialLine("PVS PARAMS 1 72 96 128 128 22050 8 0 0 0 1 4 ok");
+        QVERIFY(backend.pot1Active());
+        QVERIFY(backend.pot2Active());
+        QVERIFY(backend.pot1Passed());
+        QVERIFY(backend.pot2Passed());
+        QVERIFY(backend.potsPassed());
+    }
+
     void oledPresenceAndFramebufferAssembly() {
         Backend backend(false);
         backend.setConnectedForTest(true);

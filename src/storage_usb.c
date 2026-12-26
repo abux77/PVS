@@ -55,6 +55,18 @@ static void console_controls(const char *result) {
         tud_cdc_write(line, (unsigned)length);
 }
 
+static void console_pots(void) {
+    pvs_pots_t state;
+    pvs_pots_read(&state);
+    char line[64];
+    int length = snprintf(line, sizeof line, "PVS POTS 1 %u %u %u %u\n",
+        (unsigned)state.raw[0], (unsigned)state.raw[1],
+        (unsigned)state.active_mask, (unsigned)state.mode);
+    if (length > 0 && length < (int)sizeof line && tud_cdc_connected() &&
+        tud_cdc_write_available() >= (unsigned)length)
+        tud_cdc_write(line, (unsigned)length);
+}
+
 /* Request/response snapshots: one bounded 64-byte chunk per command. No
  * streaming task, blocking waits or writes from the audio IRQ/core 1. */
 static void console_oled(unsigned chunk) {
@@ -163,6 +175,8 @@ static void console_command(char *command) {
         console_controls(pvs_trigger_key(key));
     } else if (!strcmp(command, "params")) {
         console_controls("ok");
+    } else if (!strcmp(command, "pots")) {
+        console_pots();
     } else if (!strncmp(command, "set ", 4)) {
         char parameter[12];
         uint32_t value;
@@ -202,7 +216,7 @@ static void console_command(char *command) {
                diagnostic.provision_attempted ? "attempted" : "not attempted");
         if (status_callback) status_callback();
     } else if (*command) {
-        printf("Commands: bank; phrase KEY CHUNK; key 0..9; params; set speed|pitch|mouth|throat|rate|bits VALUE; oled 0..15; bootsel; status; edit; format (ERASE PVS files).\n");
+        printf("Commands: bank; phrase KEY CHUNK; key 0..9; params; pots; set speed|pitch|mouth|throat|rate|bits VALUE; oled 0..15; bootsel; status; edit; format (ERASE PVS files).\n");
     }
 }
 

@@ -8,6 +8,11 @@ typedef struct {
     bool busy, editable;
 } pvs_controls_t;
 void pvs_controls_read(pvs_controls_t *state);
+typedef struct {
+    uint16_t raw[2];
+    uint8_t active_mask, mode;
+} pvs_pots_t;
+void pvs_pots_read(pvs_pots_t *state);
 /* Core 0 only. Accepted edits are session values, not automatic flash saves. */
 const char *pvs_controls_set(const char *parameter, uint32_t value);
 /* Core 0 only; MIDI channel filtering lives in midi.c. */

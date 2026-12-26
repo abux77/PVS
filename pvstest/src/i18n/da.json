@@ -18,6 +18,7 @@
   "PASS (2/2)": "BESTÅET (2/2)",
   "%1 / 2": "%1 / 2",
   "Turn both knobs across at least 70% of their travel (GP26 / GP27).": "Drej begge knapper over mindst 70% af deres område (GP26 / GP27).",
+  "Current firmware does not report pots in %1 — press A (Voice) to test pots.": "Den aktuelle firmware rapporterer ikke potentiometre i %1 — tryk på A (Voice) for at teste dem.",
   "Pot 1 (GP26)": "Pot 1 (GP26)",
   "Pot 2 (GP27)": "Pot 2 (GP27)",
   "PASS (%1%)": "BESTÅET (%1%)",

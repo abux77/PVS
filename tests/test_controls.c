@@ -1116,6 +1116,37 @@ static void test_phrase_empty(void) {
     assert(!strcmp(pvs_trigger_key(9),"range"));
 }
 
+static void test_raw_pots(void) {
+    raw1 = 10000; raw2 = 20000;
+    boot();
+    pvs_pots_t pots;
+    pvs_pots_read(&pots);
+    assert(pots.raw[0] == 10000 && pots.raw[1] == 20000 && pots.active_mask == 0 && pots.mode == 0);
+
+    /* Bank mode (D): direct ADC readings and pickup active bits still report cleanly. */
+    tap(16);
+    pvs_pots_read(&pots);
+    assert(pots.mode == 4 && pots.active_mask == 0);
+    raw1 = 50000;
+    pvs_pots_read(&pots);
+    assert(pots.raw[0] == 50000 && pots.raw[1] == 20000 && pots.active_mask == 1 && pots.mode == 4);
+
+    /* Delay (*) and Delay FX (#) modes also report direct ADC readings and pickup bits. */
+    tap(11);
+    pvs_pots_read(&pots);
+    assert(pots.mode == 7 && pots.active_mask == 0);
+    raw2 = 60000;
+    pvs_pots_read(&pots);
+    assert(pots.raw[0] == 50000 && pots.raw[1] == 60000 && pots.active_mask == 2 && pots.mode == 7);
+
+    tap(12);
+    pvs_pots_read(&pots);
+    assert(pots.mode == 8 && pots.active_mask == 0);
+    raw1 = 500; raw2 = 65000;
+    pvs_pots_read(&pots);
+    assert(pots.raw[0] == 500 && pots.raw[1] == 65000 && pots.active_mask == 3 && pots.mode == 8);
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     if (!strcmp(argv[1], "bootsel")) { test_bootsel(); return 0; }
@@ -1150,6 +1181,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "idle_display")) test_idle_display();
     else if (!strcmp(argv[1], "display_notices")) test_display_notices();
     else if (!strcmp(argv[1], "locked_display")) test_locked_display();
+    else if (!strcmp(argv[1], "raw_pots")) test_raw_pots();
     else assert(!"unknown scenario");
     printf("PASS %s\n", argv[1]);
     return 0;

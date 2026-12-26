@@ -1253,6 +1253,7 @@ void Backend::clearHardwareResults() {
     m_lastKeyEvent.clear();
 
     for (auto &p : m_pots) {
+        p.active = false;
         p.hasSweep = false;
         p.minNorm = 1.0;
         p.maxNorm = 0.0;
@@ -1424,9 +1425,11 @@ void Backend::tryConnect() {
     m_oledNextChunk = 0;
     m_oledLastCompleteSeq = -1;
     m_haveParams = false;
+    m_rawPotsSupport = RawPotsSupport::Unknown;
 
     appendLog(tr("Connected to %1").arg(port));
     emit stateChanged();
+    emit potsChanged();
     emit oledChanged();
     emit flashChanged();
 
@@ -1454,11 +1457,15 @@ void Backend::closeSerial(const QString &reason) {
     }
 
     const bool wasConnected = m_connected;
+    const bool hadRawPots = (m_rawPotsSupport == RawPotsSupport::Supported);
     m_connected = false;
+    m_rawPotsSupport = RawPotsSupport::Unknown;
     if (!reason.isEmpty()) {
         m_connectionError = reason;
         appendLog(reason);
     }
+    if (hadRawPots)
+        emit potsChanged();
     if (wasConnected || !reason.isEmpty()) {
         emit stateChanged();
         emit flashChanged();
@@ -1517,6 +1524,12 @@ void Backend::pollTick() {
     if (!m_connected || m_flashPhase != FlashPhase::Idle)
         return;
     sendSerialCommand("params");
+    if (m_rawPotsSupport == RawPotsSupport::Supported) {
+        sendSerialCommand("pots");
+    } else if (m_rawPotsSupport == RawPotsSupport::Unknown) {
+        m_rawPotsSupport = RawPotsSupport::Probing;
+        sendSerialCommand("pots");
+    }
 }
 
 void Backend::oledTick() {
@@ -1556,6 +1569,12 @@ void Backend::runAutoChecks() {
 
     sendSerialCommand("status");
     sendSerialCommand("params");
+    if (m_rawPotsSupport == RawPotsSupport::Unknown) {
+        m_rawPotsSupport = RawPotsSupport::Probing;
+        sendSerialCommand("pots");
+    } else if (m_rawPotsSupport == RawPotsSupport::Supported) {
+        sendSerialCommand("pots");
+    }
     runMidiCcTest();
 }
 
@@ -1778,11 +1797,20 @@ void Backend::processSerialLine(const QString &rawLine) {
         handleParamsLine(line);
         return;
     }
+    if (line.startsWith("PVS POTS 1 ")) {
+        handlePotsLine(line);
+        return;
+    }
     if (line.startsWith("PVS OLED 1 ")) {
         handleOledLine(line);
         return;
     }
     if (line.startsWith("PVS BANK 1 ") || line.startsWith("PVS PHRASE 1 ")) {
+        return;
+    }
+    if (m_rawPotsSupport == RawPotsSupport::Probing && line.startsWith("Commands:")) {
+        m_rawPotsSupport = RawPotsSupport::Unsupported;
+        emit potsChanged();
         return;
     }
 
@@ -1840,6 +1868,67 @@ void Backend::handleParamsLine(const QString &line) {
     }
 }
 
+void Backend::handlePotsLine(const QString &line) {
+    const QStringList fields = line.split(QRegularExpression("\\s+"), Qt::SkipEmptyParts);
+    if (fields.size() != 7)
+        return;
+
+    bool ok1 = false, ok2 = false, okMask = false, okMode = false;
+    const uint32_t raw[2] = {fields[3].toUInt(&ok1), fields[4].toUInt(&ok2)};
+    const uint32_t activeMask = fields[5].toUInt(&okMask);
+    const int mode = fields[6].toInt(&okMode);
+    if (!ok1 || !ok2 || !okMask || !okMode || raw[0] > 65535u || raw[1] > 65535u)
+        return;
+
+    bool changed = false;
+    if (m_rawPotsSupport != RawPotsSupport::Supported) {
+        m_rawPotsSupport = RawPotsSupport::Supported;
+        changed = true;
+    }
+    if (mode != m_pvsMode) {
+        m_pvsMode = mode;
+        emit stateChanged();
+        emit flashChanged();
+    }
+
+    const bool showPercentText = (mode == 4 || mode == 7 || mode == 8);
+    for (int i = 0; i < 2; ++i) {
+        auto &pot = m_pots[i];
+        const double norm = qBound(0.0, static_cast<double>(raw[i]) / 65535.0, 1.0);
+        if (!pot.hasSweep) {
+            pot.hasSweep = true;
+            pot.minNorm = norm;
+            pot.maxNorm = norm;
+            changed = true;
+        } else {
+            if (norm < pot.minNorm) { pot.minNorm = norm; changed = true; }
+            if (norm > pot.maxNorm) { pot.maxNorm = norm; changed = true; }
+        }
+        const bool active = ((activeMask & (1u << i)) != 0) || ((pot.maxNorm - pot.minNorm) >= 0.015);
+        QString nextValueText = pot.valueText;
+        if (showPercentText || nextValueText.isEmpty())
+            nextValueText = tr("%1%").arg(static_cast<int>(std::lround(norm * 100.0)));
+
+        if (pot.active != active || pot.valueText != nextValueText || std::abs(pot.normalized - norm) > 0.0005)
+            changed = true;
+
+        pot.active = active;
+        pot.valueText = nextValueText;
+        pot.normalized = norm;
+
+        if (!pot.passed && (pot.maxNorm - pot.minNorm) >= kPotPassSpan) {
+            pot.passed = true;
+            changed = true;
+            appendLog(tr("Pot %1 sweep PASS (%2%)").arg(i + 1).arg(
+                static_cast<int>(std::lround((pot.maxNorm - pot.minNorm) * 100.0))));
+            emitSummary();
+        }
+    }
+
+    if (changed)
+        emit potsChanged();
+}
+
 void Backend::updatePotFromParams(int potIndex, int mode, const std::array<uint32_t, 6> &values, uint32_t hwMask) {
     auto &pot = m_pots[potIndex];
     int paramIndex = -1;
@@ -1893,6 +1982,18 @@ void Backend::updatePotFromParams(int potIndex, int mode, const std::array<uint3
             valueText = QString::number(values[1]);
             norm = qBound(0.0, (static_cast<double>(values[1]) - 10.0) / 245.0, 1.0);
         }
+    }
+
+    if (m_rawPotsSupport == RawPotsSupport::Supported) {
+        const QString nextValueText = valueText.isEmpty()
+            ? tr("%1%").arg(static_cast<int>(std::lround(pot.normalized * 100.0)))
+            : valueText;
+        if (pot.paramName != paramName || pot.valueText != nextValueText) {
+            pot.paramName = paramName;
+            pot.valueText = nextValueText;
+            emit potsChanged();
+        }
+        return;
     }
 
     const bool active = (paramIndex >= 0) && ((hwMask & (1u << paramIndex)) != 0);

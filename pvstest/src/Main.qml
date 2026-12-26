@@ -505,6 +505,20 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                             }
 
+                            Label {
+                                visible: backend.connected && !backend.rawPotsSupported &&
+                                         (backend.pvsMode === 4 || backend.pvsMode === 7 || backend.pvsMode === 8)
+                                text: {
+                                    void translator.language
+                                    return qsTr("Current firmware does not report pots in %1 — press A (Voice) to test pots.")
+                                        .arg(backend.pvsModeName)
+                                }
+                                font.pixelSize: 12
+                                color: win.warnColor
+                                wrapMode: Text.WordWrap
+                                Layout.fillWidth: true
+                            }
+
                             PotRow {
                                 titleText: qsTr("Pot 1 (GP26)")
                                 paramName: backend.pot1Param

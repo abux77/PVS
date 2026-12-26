@@ -509,6 +509,20 @@ void pvs_controls_read(pvs_controls_t *state) {
     }
 }
 
+void pvs_pots_read(pvs_pots_t *state) {
+    uint16_t raw[2];
+    pots_read(&raw[0], &raw[1]);
+    uint8_t active = 0;
+    for (unsigned i = 0; i < 2; ++i)
+        if (pickup[i].active || abs((int)raw[i] - (int)pickup[i].reference) >= PVS_PICKUP_THRESHOLD)
+            active |= (uint8_t)(1u << i);
+    *state = (pvs_pots_t){
+        .raw = {raw[0], raw[1]},
+        .active_mask = active,
+        .mode = storage_edit_active() ? 5 : boot_request ? 6 : (uint8_t)current_mode
+    };
+}
+
 static const char *controls_set(const char *parameter, uint32_t value, bool midi) {
     static const char *const names[] = {"speed", "pitch", "mouth", "throat", "rate", "bits"};
     unsigned index;

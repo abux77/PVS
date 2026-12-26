@@ -56,6 +56,7 @@ class Backend : public QObject {
 
     Q_PROPERTY(int potsPassedCount READ potsPassedCount NOTIFY potsChanged)
     Q_PROPERTY(bool potsPassed READ potsPassed NOTIFY potsChanged)
+    Q_PROPERTY(bool rawPotsSupported READ rawPotsSupported NOTIFY potsChanged)
 
     Q_PROPERTY(QString oledState READ oledState NOTIFY oledChanged)
     Q_PROPERTY(bool oledOnline READ oledOnline NOTIFY oledChanged)
@@ -146,6 +147,7 @@ public:
 
     int potsPassedCount() const { return (m_pots[0].passed ? 1 : 0) + (m_pots[1].passed ? 1 : 0); }
     bool potsPassed() const { return m_pots[0].passed && m_pots[1].passed; }
+    bool rawPotsSupported() const { return m_rawPotsSupport == RawPotsSupport::Supported; }
 
     QString oledState() const { return m_oledState; }
     bool oledOnline() const { return m_oledOnline; }
@@ -248,6 +250,13 @@ private:
         WaitVerify
     };
 
+    enum class RawPotsSupport {
+        Unknown,
+        Probing,
+        Supported,
+        Unsupported
+    };
+
     enum class FlashPhase {
         Idle,
         WaitBootselDrive,
@@ -305,6 +314,7 @@ private:
     void appendLog(const QString &line);
     void markKeyPressed(int logicalIndex, const QString &description);
     void handleParamsLine(const QString &line);
+    void handlePotsLine(const QString &line);
     void handleOledLine(const QString &line);
     void handleStatusLine(const QString &line);
     void handleEventLine(const QString &line);
@@ -340,6 +350,7 @@ private:
     std::array<PotState, 2> m_pots{};
     std::array<uint32_t, 6> m_lastParams{72, 96, 128, 128, 22050, 8};
     bool m_haveParams = false;
+    RawPotsSupport m_rawPotsSupport = RawPotsSupport::Unknown;
 
     QString m_oledState = "checking";
     bool m_oledOnline = false;
