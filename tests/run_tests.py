@@ -23,7 +23,7 @@ def main():
     run([sys.executable, "tests/test_midi.py"], "USB MIDI validation and receive budget (ASan/UBSan)")
     run([sys.executable, "tests/test_oled_i2c.py"], "PIO OLED transport (ASan/UBSan)")
     run([sys.executable, "tests/test_oled.py"], "SSD1306 display driver (ASan/UBSan)")
-    run([sys.executable, "tests/test_keypad.py"], "printed keypad and file migration")
+    run([sys.executable, "tests/test_keypad.py"], "printed keypad scan decoder")
     run([sys.executable, "tests/test_dma_handoff.py"], "DMA completion race regression")
     run([sys.executable, "tests/test_audio_startup.py"], "PIO startup register model")
     run([sys.executable, "tests/test_controls.py"], "control scenarios (ASan/UBSan)")

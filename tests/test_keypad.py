@@ -1,6 +1,5 @@
-"""Check the real scan decoder and one-time file conversion against key legends."""
+"""Check the real matrix scan decoder against printed key legends."""
 from pathlib import Path
-import importlib.util
 import os
 import shlex
 import subprocess
@@ -27,14 +26,4 @@ with tempfile.TemporaryDirectory(prefix='pvs-keypad-test-') as directory:
     c.write_text(harness)
     subprocess.run(shlex.split(os.environ.get('CC', 'cc')) + ['-std=c11','-Wall','-Wextra','-Werror','-I'+str(root/'include'),str(c),'-o',str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
-spec = importlib.util.spec_from_file_location('migration', root/'tools/migrate_keypad.py')
-m = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(m)
-old = ''.join(f'S:old{i}\n' for i in range(1,13))
-new = m.convert('phrases_1.txt', old)
-phrases = [line for line in new.splitlines() if line.startswith('S:')]
-assert phrases == [f'S:old{i}' for i in (1,5,9,2,6,10,3,7,11,4,8,12)]
-locks = m.convert('locks_1.txt', '3,7,72,96,128,128,22050,8\n4,4,72,96,128,128,22050,8\n8,4,72,96,128,128,22050,8\n12,4,72,96,128,128,22050,8\n')
-for label in ('7','*','0','#'):
-    assert '\n'+label+',' in locks
-print('PASS: 16 physical keys and phrase/lock conversion match printed legends')
+print('PASS: 16 physical keys match printed legends')

@@ -20,4 +20,5 @@ __pycache__/
 # CAD / KiCad local history and backup files
 *.FCBak
 *.kicad_prl
+~*.lck
 hardware/kicad/.history/

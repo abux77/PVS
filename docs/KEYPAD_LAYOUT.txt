@@ -14,8 +14,8 @@ S:Hello
 # Key 2
 S:Goodbye
 
-Comments are only labels; file order assigns keys. The factory phrase files
-are already updated. Serial playback messages use the exact label, e.g.:
+Comments are only labels; file order assigns keys. Serial playback messages
+use the exact label, e.g.:
 7: SAYBEHR NEHTIHKS KOHRPOHREYTIYAXN (locks:0)
 
 A = Voice (Speed/Pitch <-> Mouth/Throat)
@@ -25,17 +25,23 @@ B = Sample rate / bit depth (toggles back to last mode)
 C = Chromatic mode (keys 1-9, 0 play C-A)
 D = Bank mode (compact OLED phrase list, pot 2 scrolls, pot 1 pans); hold with a phrase key to recall (tap) or store (hold 2s) presets
 A+D = USB editing; release both, edit/save, then eject to resume.
+B+C = Enter BOOTSEL firmware update mode.
 
 LOCK AND PRESET FILES
---------------------
+---------------------
 Use the printed key (1-9 or 0) as the first CSV field:
 
-# key,flags,speed,pitch,mouth,throat,sample_rate,bit_depth
-7,7,72,96,128,128,22050,8
-0,4,72,96,128,128,22050,8
+# key,flags,speed,pitch,mouth,throat,sample_rate,bit_depth,delay_ms,delay_feedback,delay_mix,delay_bits
+7,7,72,96,128,128,22050,8,0,50,50,8
+0,24,72,96,128,128,22050,8,540,85,60,4
 
-Presets use the same key labels but omit the flags column.
-The numeric alias 10 still loads as 0; saves use printed labels.
+Lock flags are 1 (Speed/Pitch), 2 (Mouth/Throat), 4 (Sample rate/bit depth),
+8 (Delay time/feedback), and 16 (Delay mix/bits); add flags to combine groups.
+Legacy 8-column lock files still load with delay defaults.
+
+Presets use the same key labels and omit the flags column (11 columns total;
+legacy 6- and 7-column preset rows still load with delay off). The numeric
+alias 10 still loads as 0; saves use printed labels.
 
 Banks use filenames phrases_1.txt through phrases_10.txt, with matching
 locks_N.txt. Tap D to enter Bank mode and press 1-9 for banks 1-9 or 0 for
@@ -43,22 +49,3 @@ bank 10 (tap D again to return to the previous mode). Hold D + 1-9,0 to recall
 (tap) or store (hold 2s) presets. Chromatic notes C through A follow that
 same key order. startup_state.txt keeps numeric bank/preset indexes (1-10);
 preset 10 means key 0 and preset 0 means no recalled startup preset.
-
-ONE-TIME UPDATE OF EXISTING FILES
--------------------------------
-Firmware updates preserve the PVS disk. Its OLD files must be reordered too.
-
-1. Mount with A+D and copy all .txt files to a backup folder on your Mac.
-2. From the project directory, run:
-   python3 tools/migrate_keypad.py /path/to/old-backup /path/to/new-keypad-files
-3. Copy the converted files onto the PVS drive and eject.
-
-The converter expects the old 12-phrase column order. It reorders phrases and
-changes lock/preset key numbers while preserving which physical key had each
-phrase/setting. It adjusts the startup preset and leaves bank numbers alone.
-The destination must be a new folder; originals are never overwritten.
-Run it ONCE on old files, not on already-converted files.
-
-Alternatively, replace instrument files with the updated data/ factory files
-if you do not want to keep your edits. Remove obsolete lock files if replacing
-custom settings with the factory set, which has no locks. No format is needed.
