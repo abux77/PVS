@@ -459,6 +459,23 @@ working MicroPython PVS, including:
 
 After RP2040 parity, validate Pico 2/RP2350 from the same source tree.
 
+## Architecture Decision Records (ADRs)
+
+Significant architectural, UX/control-scheme, DSP, storage/protocol format,
+hardware/enclosure, and CI/tooling decisions are recorded in `docs/adr/` using
+the MADR template (`docs/adr/0000-adr-template.md`) and indexed in
+`docs/adr/README.md`.
+
+When making a non-trivial architectural or behavioral change:
+
+-   Review relevant existing ADRs in `docs/adr/` before changing established
+    designs.
+-   Add a new sequential ADR (`docs/adr/NNNN-short-kebab-title.md`) and update
+    `docs/adr/README.md` alongside the change.
+-   If the new decision replaces or amends an earlier ADR, update the earlier
+    ADR's `Status` and `Superseded by` fields rather than deleting it.
+-   Include the implementing commit hash(es) once committed.
+
 ## Guidance for coding agents
 
 Before substantial changes: - inspect relevant C files - inspect

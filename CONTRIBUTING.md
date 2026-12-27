@@ -1,7 +1,18 @@
 # Working on PVS
 
-Read `AGENTS.md` and the current controls in `README.md`. Keep fixes in source
+Read `AGENTS.md`, `docs/adr/README.md`, and the current controls in `README.md`. Keep fixes in source
 control, never only in generated build dependencies.
+
+## Architecture Decision Records (ADRs)
+
+Record significant architectural, control-scheme, DSP, storage/protocol,
+hardware/enclosure, or CI/tooling changes in `docs/adr/` using
+`docs/adr/0000-adr-template.md`:
+
+1. Create the next numbered file `docs/adr/NNNN-short-kebab-title.md`.
+2. Add it to the index table in `docs/adr/README.md`.
+3. If it supersedes or amends a previous ADR, update that ADR's `Status` and
+   `Superseded by` fields (never delete historical ADRs).
 
 ## Verify a change
 
