@@ -17,8 +17,9 @@ ADRs `0001` through `0011` were reconstructed retroactively from git commit hist
 | [0007](0007-self-oscillating-delay-dsp-and-mode-cycling.md) | Low-Pass Self-Oscillating Delay DSP and Multi-Mode `A`/`B` Cycling | 2026-12-10 | Partially Superseded by [0009](0009-dedicated-delay-keys-and-10-slot-architecture.md) | `ec40b1d`, `65b1f92` |
 | [0008](0008-automated-ci-firmware-builds-and-rp2350-uf2-validation.md) | Automated GitHub Firmware Builds and Multi-Family RP2350/E10 UF2 Validation | 2026-12-10 | Accepted | `82c21f0`, `b4a0534`, `3578741` |
 | [0009](0009-dedicated-delay-keys-and-10-slot-architecture.md) | Dedicated `*`/`#` Delay Keys, 10-Slot Architecture, and Delay Presets | 2026-12-23 | Accepted | `d5ad9c4` |
-| [0010](0010-unified-parameter-locks-and-release-mode-switching.md) | Unified Voice/Delay Parameter Locks, Release Mode Switching, and OLED Lock Banner | 2026-12-23 | Accepted | `da48b83`, `70ca71e` |
+| [0010](0010-unified-parameter-locks-and-release-mode-switching.md) | Unified Voice/Delay Parameter Locks, Release Mode Switching, and OLED Lock Banner | 2026-12-23 | Accepted *(banner amended by [0012](0012-full-size-inverted-oled-lock-title-banner.md))* | `da48b83`, `70ca71e` |
 | [0011](0011-direct-adc-pot-telemetry-for-hardware-testing.md) | Direct ADC `pots` Serial Telemetry for Mode-Independent Hardware Testing | 2026-12-26 | Accepted | `fad6e7d` |
+| [0012](0012-full-size-inverted-oled-lock-title-banner.md) | Full-Size Inverted OLED Mode Title Banner with Far-Right Lock Icon | 2026-12-26 | Accepted | *(pending commit)* |
 
 ## Creating a New ADR
 

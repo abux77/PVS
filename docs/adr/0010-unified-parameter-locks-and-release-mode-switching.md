@@ -1,8 +1,9 @@
 # 0010. Unified Voice/Delay Parameter Locks, Release Mode Switching, and OLED Lock Banner
 
-- **Status:** accepted
+- **Status:** accepted *(OLED lock banner rendering superseded by [ADR-0012](0012-full-size-inverted-oled-lock-title-banner.md))*
 - **Date:** 2026-12-23
 - **Commits:** `da48b83`, `70ca71e`
+- **Superseded by:** [ADR-0012](0012-full-size-inverted-oled-lock-title-banner.md) *(OLED lock banner styling portion)*
 
 ## Context and Problem Statement
 
@@ -29,7 +30,7 @@ Key changes implemented in `da48b83` and `70ca71e`:
 - **Delay & Delay FX lock flags (`include/storage.h`, `src/storage_format.c`, `STORAGE.md`):** Expanded `locks_1.txt`…`locks_10.txt` to 12 columns (`key,flags,speed,pitch,mouth,throat,sample_rate,bit_depth,delay_ms,delay_feedback,delay_mix,delay_bits`). Added lock bit flags `8` (`* + phrase`: Delay time/feedback) and `16` (`# + phrase`: Delay FX mix/bits) alongside `1` (Speed/Pitch), `2` (Mouth/Throat), and `4` (Sample rate/bit depth). Legacy 8-column lock files continue to load cleanly.
 - **Unified Voice lock (`70ca71e`):** Holding `A + phrase` now sets both flags `1 | 2` (all four Voice parameters: Speed, Pitch, Mouth, Throat) regardless of which Voice OLED page is displayed; holding for ≥2 s clears both. `C + phrase` remains available for Speed/Pitch-only locks (flag `1`).
 - **Release-based mode switching (`src/pvs.c`):** Mode keys (`A`, `B`, `C`, `D`, `*`, `#`) record press state and perform their mode switch on key *release* only if no chord (lock, preset, `A+D` USB edit, `B+C` BOOTSEL, `D+B` clear-all-locks) was consumed during the hold.
-- **OLED lock banner (`src/oled.c`, `include/oled.h`):** Displays an explicit temporary lock banner confirming which lock group was stored or cleared for the target phrase key.
+- **OLED lock banner (`src/oled.c`, `include/oled.h`):** While playing a phrase whose active mode has a parameter lock, replaces the normal mode header with an inverted top banner (`oled_show_locked`) and displays the locked values on the two parameter rows. *(Banner typography and icon layout later updated in [ADR-0012](0012-full-size-inverted-oled-lock-title-banner.md).)*
 
 ### Consequences
 

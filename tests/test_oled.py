@@ -88,9 +88,17 @@ int main(int argc,char **argv) {
     assert(calls==steady && oled_display_revision()==steady_rev);
     oled_show_locked("DELAY","0540 MS","FDBK 085%");
     for (unsigned i=0;i<100;++i) {fake_time+=1000;oled_task();}
-    assert(ram[0]==0xff && ram[127]==0xff && ram[128]==0x1f && ram[255]==0x1f);
-    assert(ram[79] != 0xff && ram[90] != 0xff); /* Padlock and LOCKED cut out of banner. */
+    assert(ram[0]==0xff && ram[127]==0xff && ram[128]==0xff && ram[255]==0xff);
+    assert(ram[256]==0x0f && ram[383]==0x0f);
+    assert(ram[33] != 0xff && ram[128 + 33] != 0xff); /* Full-size DELAY title cut out of banner. */
+    assert(ram[121] != 0xff && ram[128 + 118] != 0xff && ram[128 + 124] != 0xff); /* Far-right padlock. */
     uint8_t locked_frame[1024]; memcpy(locked_frame, ram, sizeof locked_frame);
+    oled_show_locked("CHROMATIC","SPEED 072","PITCH 096");
+    for (unsigned i=0;i<100;++i) {fake_time+=1000;oled_task();}
+    assert(ram[128 + 7] != 0xff && ram[128 + 116] == 0xff && ram[128 + 117] == 0xff && ram[128 + 118] != 0xff);
+    oled_show_locked("XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXEXCESS","SPEED 072","PITCH 096");
+    for (unsigned i=0;i<100;++i) {fake_time+=1000;oled_task();}
+    assert(ram[128 + 116] == 0xff && ram[128 + 117] == 0xff && ram[128 + 118] != 0xff);
     oled_show("DELAY","0540 MS","FDBK 085%");
     for (unsigned i=0;i<100;++i) {fake_time+=1000;oled_task();}
     assert(memcmp(locked_frame, ram, sizeof ram) && ram[0]==0x00);

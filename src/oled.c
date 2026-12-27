@@ -43,19 +43,34 @@ static const oled_glyph_t *glyph(unsigned char c) {
     if (c < 32 || c > 126) c = '?';
     return &oled_font[c - 32];
 }
-static void draw_line(unsigned y, const char *text) {
+static void set_pixel(unsigned x, unsigned y, bool on) {
+    if (x >= 128u || y >= 64u) return;
+    uint8_t mask = (uint8_t)(1u << (y & 7u));
+    if (on) frame[(y >> 3u) * 128u + x] |= mask;
+    else frame[(y >> 3u) * 128u + x] &= (uint8_t)~mask;
+}
+static unsigned text_width(const char *text) {
+    if (!text) return 0u;
+    unsigned width = 0u;
+    for (unsigned i = 0u; i < 32u && text[i]; ++i)
+        width += glyph((unsigned char)text[i])->width;
+    return width;
+}
+static void draw_line_at(unsigned x, unsigned y, unsigned max_x, const char *text, bool on) {
     if (!text) return;
-    unsigned width=0, count=0;
+    if (max_x > 128u) max_x = 128u;
     /* Bound both reading and drawing even for an unexpectedly long label. */
-    while (count<32 && text[count]) width += glyph((unsigned char)text[count++])->width;
-    unsigned x = width < 128 ? (128-width)/2 : 0;
-    for (unsigned i=0;i<count && x<128;++i) {
+    for (unsigned i = 0u; i < 32u && text[i] && x < max_x; ++i) {
         const oled_glyph_t *g = glyph((unsigned char)text[i]);
-        for (unsigned col=0;col<g->width && x<128;++col,++x)
-            for (unsigned bit=0;bit<16 && y+bit<64;++bit)
-                if (g->columns[col] & (1u<<bit))
-                    frame[((y+bit)/8)*128+x] |= (uint8_t)(1u<<((y+bit)%8));
+        for (unsigned col = 0u; col < g->width && x < max_x; ++col, ++x)
+            for (unsigned bit = 0u; bit < 16u && y + bit < 64u; ++bit)
+                if (g->columns[col] & (1u << bit))
+                    set_pixel(x, y + bit, on);
     }
+}
+static void draw_line(unsigned y, const char *text) {
+    unsigned width = text_width(text);
+    draw_line_at(width < 128u ? (128u - width) / 2u : 0u, y, 128u, text, true);
 }
 void oled_message(const char *top, const char *middle, const char *bottom) {
     if (splash_active) return;
@@ -79,12 +94,6 @@ void oled_notice(const char *top, const char *middle) {
     oled_message(top,middle,"");
     inverted = true;
     if (!online) bump_display_revision();
-}
-static void set_pixel(unsigned x, unsigned y, bool on) {
-    if (x >= 128u || y >= 64u) return;
-    uint8_t mask = (uint8_t)(1u << (y & 7u));
-    if (on) frame[(y >> 3u) * 128u + x] |= mask;
-    else frame[(y >> 3u) * 128u + x] &= (uint8_t)~mask;
 }
 static void draw_small_char(unsigned x, unsigned y, unsigned char ch, bool on) {
     if (ch < 32u || ch > 126u) ch = '?';
@@ -116,12 +125,17 @@ void oled_show_locked(const char *mode, const char *pot1, const char *pot2) {
     if (splash_active) return;
     inverted = false;
     memset(frame, 0, sizeof frame);
-    /* Inverted 13px top banner (y=0..12) with mode title, padlock icon, and LOCKED. */
-    memset(frame, 0xff, 128u);
-    for (unsigned x = 0; x < 128u; ++x) frame[128u + x] = 0x1fu;
-    draw_small_text(3u, 3u, mode, 10u, false);
-    draw_lock_icon(79u, 2u, false);
-    draw_small_text(90u, 3u, "LOCKED", 6u, false);
+    /* Inverted 20px top banner (y=0..19) using the standard title font at y=2,
+     * with the 7x9 padlock icon at the far right (x=118..124, y=5..13). */
+    memset(frame, 0xff, 256u);
+    memset(frame + 256u, 0x0fu, 128u);
+    const unsigned lock_x = 118u;
+    unsigned width = text_width(mode);
+    unsigned x = width < 128u ? (128u - width) / 2u : 0u;
+    if (x + width + 3u > lock_x)
+        x = lock_x > width + 3u ? lock_x - width - 3u : 0u;
+    draw_line_at(x, 2u, lock_x - 2u, mode, false);
+    draw_lock_icon(lock_x, 5u, false);
     draw_line(24, pot2);
     draw_line(46, pot1);
     frame_dirty = true;

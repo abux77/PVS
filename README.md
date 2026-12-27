@@ -226,12 +226,15 @@ The driver owns PIO0 SM1 (7 instructions, no DMA/IRQ) for open-drain I2C up to 4
 Use module pull-ups to 3.3 V (the firmware also enables GPIO weak pull-ups).
 
 The display uses the Audiowide font and three large lines:
-mode, pot 2 parameter/value, and pot 1 parameter/value (matching the physical pots). Normal and Preset show
-Speed/Pitch; Sample shows e.g. 22050 HZ / 8 BIT; Voice shows Mouth/Throat;
-Chromatic shows Speed/Pitch. Knobs update while idle at 20 Hz after soft
+mode, pot 2 parameter/value, and pot 1 parameter/value (matching the physical pots). Voice shows
+Speed/Pitch or Mouth/Throat; Sample shows e.g. 22050 HZ / 8 BIT; Delay shows
+time/feedback; Delay FX shows mix/delay bit depth; Chromatic shows Speed/Pitch.
+Knobs update while idle at 20 Hz after soft
 takeover; during speech, voice changes still apply at word boundaries and
-sample-rate changes remain live. Values describe the pot-controlled base settings, not a
-phrase lock's temporary override. USB editing has fixed top-to-bottom order: USB EDIT / SAVE FILES / EJECT FILES.
+sample-rate/delay changes remain live. While a playing phrase has an active lock
+for the current mode, the OLED keeps the same full-size Audiowide mode title
+inverted (black text on a white top bar) with a padlock icon on the far right
+and displays the locked parameter values until playback ends. USB editing has fixed top-to-bottom order: USB EDIT / SAVE FILES / EJECT FILES.
 Bank loads show BANK X / LOADED for 1.5 seconds. Preset loads also last 1.5 seconds. Successful lock saves show
 PARAMETER / LOCKED and preset saves show PRESET / STORED for three seconds.
 All notices use black text on a white background. Normal and USB
