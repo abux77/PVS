@@ -276,9 +276,12 @@ bool tud_msc_is_writable_cb(uint8_t lun) {
 }
 
 bool tud_msc_start_stop_cb(uint8_t lun, uint8_t power_condition, bool start, bool load_eject) {
-    (void)power_condition;
+    (void)load_eject;
     if (lun != 0) return false;
-    if (load_eject && !start) return storage_host_eject();
+    /* Accept both SCSI Eject (LOEJ=1, START=0: Windows/macOS/eject) and
+     * Stop Unit (LOEJ=0, START=0: Linux udisks2 PowerOff / Safely Remove).
+     * Ignore power-management transitions where power_condition != 0. */
+    if (!start && power_condition == 0) return storage_host_eject();
     return storage_host_ready();
 }
 
