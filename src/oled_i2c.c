@@ -9,9 +9,9 @@
 #include "hardware/clocks.h"
 
 #define OLED_SM 1u
-#define BUS_MASK ((1u << PVS_OLED_SDA) | (1u << PVS_OLED_SCL))
-static unsigned offset;
-static bool ready;
+static unsigned offset, sda_pin, scl_pin;
+static uint32_t bus_mask;
+static bool program_loaded, ready;
 
 static bool expired(uint32_t start, unsigned timeout) {
     return (uint32_t)(time_us_32() - start) >= timeout;
@@ -19,12 +19,12 @@ static bool expired(uint32_t start, unsigned timeout) {
 /* Only called with SM disabled. Never drive either wire high. */
 static void lines(bool sda_low, bool scl_low) {
     pio_sm_set_pindirs_with_mask(pio0, OLED_SM,
-        (sda_low ? 1u << PVS_OLED_SDA : 0) |
-        (scl_low ? 1u << PVS_OLED_SCL : 0), BUS_MASK);
+        (sda_low ? 1u << sda_pin : 0) |
+        (scl_low ? 1u << scl_pin : 0), bus_mask);
     busy_wait_us_32(2);
 }
 static bool clock_high(uint32_t start, unsigned timeout) {
-    while (!gpio_get(PVS_OLED_SCL)) {
+    while (!gpio_get(scl_pin)) {
         if (expired(start, timeout)) return false;
         tight_loop_contents();
     }
@@ -36,28 +36,59 @@ static void reset_sm(void) {
     pio_sm_restart(pio0, OLED_SM);
     pio_sm_exec(pio0, OLED_SM, pio_encode_jmp(offset) | pio_encode_sideset(1, 1));
 }
-bool oled_i2c_init(void) {
-    if (ready) return true;
-    if (pio_sm_is_claimed(pio0, OLED_SM) ||
-        !pio_can_add_program(pio0, &pvs_oled_i2c_program)) return false;
-    pio_sm_claim(pio0, OLED_SM);
-    offset = pio_add_program(pio0, &pvs_oled_i2c_program);
+static void release_pins(void) {
+    if (!ready) return;
+    pio_sm_set_enabled(pio0, OLED_SM, false);
+    lines(false, false);
+    gpio_disable_pulls(sda_pin);
+    gpio_disable_pulls(scl_pin);
+    gpio_deinit(sda_pin);
+    gpio_deinit(scl_pin);
+    ready = false;
+}
+void oled_i2c_deinit(void) {
+    release_pins();
+}
+bool oled_i2c_init(unsigned sda, unsigned scl) {
+    if (sda >= 30u || scl >= 30u || sda == scl) return false;
+    if (!program_loaded) {
+        if (pio_sm_is_claimed(pio0, OLED_SM) ||
+            !pio_can_add_program(pio0, &pvs_oled_i2c_program)) return false;
+        pio_sm_claim(pio0, OLED_SM);
+        offset = pio_add_program(pio0, &pvs_oled_i2c_program);
+        program_loaded = true;
+    } else {
+        release_pins();
+    }
+    sda_pin = sda;
+    scl_pin = scl;
+    bus_mask = (1u << sda_pin) | (1u << scl_pin);
     pio_sm_config c = pvs_oled_i2c_program_get_default_config(offset);
-    sm_config_set_out_pins(&c, PVS_OLED_SDA, 1);
-    sm_config_set_in_pins(&c, PVS_OLED_SDA);
-    sm_config_set_sideset_pins(&c, PVS_OLED_SCL);
-    sm_config_set_jmp_pin(&c, PVS_OLED_SCL);
+    sm_config_set_out_pins(&c, sda_pin, 1);
+    sm_config_set_in_pins(&c, sda_pin);
+    sm_config_set_sideset_pins(&c, scl_pin);
+    sm_config_set_jmp_pin(&c, scl_pin);
     sm_config_set_out_shift(&c, true, false, 32);
     sm_config_set_in_shift(&c, false, false, 32);
     /* At least 1 us low + 1 us high; FIFO handshakes add margin. */
     sm_config_set_clkdiv(&c, (float)clock_get_hz(clk_sys) / 4000000.0f);
     pio_sm_init(pio0, OLED_SM, offset, &c);
-    pio_sm_set_pins_with_mask(pio0, OLED_SM, 0, BUS_MASK);
+    pio_sm_set_pins_with_mask(pio0, OLED_SM, 0, bus_mask);
     lines(false, false);
-    gpio_pull_up(PVS_OLED_SDA);
-    gpio_pull_up(PVS_OLED_SCL);
-    pio_gpio_init(pio0, PVS_OLED_SDA);
-    pio_gpio_init(pio0, PVS_OLED_SCL);
+    gpio_pull_up(sda_pin);
+    gpio_pull_up(scl_pin);
+    pio_gpio_init(pio0, sda_pin);
+    pio_gpio_init(pio0, scl_pin);
+    busy_wait_us_32(20);
+    /* Recover any slave left mid-byte (e.g., after probing swapped pins). */
+    for (unsigned i = 0; i < 9u && !gpio_get(sda_pin); ++i) {
+        lines(false, true);
+        lines(false, false);
+    }
+    lines(false, true);
+    lines(true, true);
+    lines(true, false);
+    lines(false, false);
     ready = true;
     return true;
 }
@@ -84,7 +115,7 @@ int oled_i2c_write(uint8_t address, const uint8_t *data, size_t size, unsigned t
     uint32_t start = time_us_32();
     reset_sm();
     lines(false, false);
-    bool ok = clock_high(start, timeout) && gpio_get(PVS_OLED_SDA);
+    bool ok = clock_high(start, timeout) && gpio_get(sda_pin);
     if (ok) {
         lines(true, false); /* START: SDA falls while SCL is high. */
         lines(true, true);

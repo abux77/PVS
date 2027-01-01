@@ -17,6 +17,8 @@ uint32_t time_us_32(void);
 void busy_wait_us_32(uint32_t);
 bool gpio_get(unsigned);
 void gpio_pull_up(unsigned);
+void gpio_disable_pulls(unsigned);
+void gpio_deinit(unsigned);
 static inline void tight_loop_contents(void) {}
 ''')
     (path/'hardware/clocks.h').write_text('''#pragma once
@@ -26,14 +28,14 @@ static inline unsigned clock_get_hz(int c) {(void)c;return 125000000;}
     (path/'oled_i2c.pio.h').write_text('''#pragma once
 #include <stdint.h>
 #include <stdbool.h>
-typedef unsigned pio_sm_config;
+typedef struct { unsigned out_pin, in_pin, sideset_pin, jmp_pin; } pio_sm_config;
 #define pio0 0
 static const int pvs_oled_i2c_program=0;
-#define pvs_oled_i2c_program_get_default_config(o) (o)
-#define sm_config_set_out_pins(c,p,n) ((void)(c),(void)(p),(void)(n))
-#define sm_config_set_in_pins(c,p) ((void)(c),(void)(p))
-#define sm_config_set_sideset_pins(c,p) ((void)(c),(void)(p))
-#define sm_config_set_jmp_pin(c,p) ((void)(c),(void)(p))
+static inline pio_sm_config pvs_oled_i2c_program_get_default_config(unsigned o) {(void)o; pio_sm_config c={0,0,0,0}; return c;}
+static inline void sm_config_set_out_pins(pio_sm_config *c,unsigned p,unsigned n) {(void)n;c->out_pin=p;}
+static inline void sm_config_set_in_pins(pio_sm_config *c,unsigned p) {c->in_pin=p;}
+static inline void sm_config_set_sideset_pins(pio_sm_config *c,unsigned p) {c->sideset_pin=p;}
+static inline void sm_config_set_jmp_pin(pio_sm_config *c,unsigned p) {c->jmp_pin=p;}
 #define sm_config_set_out_shift(c,a,b,n) ((void)(c),(void)(a),(void)(b),(void)(n))
 #define sm_config_set_in_shift sm_config_set_out_shift
 #define sm_config_set_clkdiv(c,d) ((void)(c),(void)(d))
@@ -59,26 +61,40 @@ uint32_t pio_sm_get(int,unsigned);
 #include "pvs_config.h"
 #include "oled_i2c.pio.h"
 #include "oled_i2c.h"
-static uint32_t now, dirs, result;
-static unsigned bits, nack_byte, block_bit;
+static uint32_t now, dirs, result, pulled_mask, deinited_mask, active_mask;
+static unsigned bits, nack_byte, block_bit, prog_adds, cur_sda, cur_scl, recovery_clocks;
 static uint8_t bytes[32];
 static bool enabled, stuck_clock, stuck_data, claimed;
+static pio_sm_config last_cfg;
 uint32_t time_us_32(void) {return now++;}
 void busy_wait_us_32(uint32_t n) {now+=n;}
-bool gpio_get(unsigned pin) {return pin==PVS_OLED_SCL ? !stuck_clock : !stuck_data;}
-void gpio_pull_up(unsigned p) {assert(p==14 || p==15);}
+bool gpio_get(unsigned pin) {
+    if (pin==cur_scl) return !stuck_clock;
+    if (pin==cur_sda) {
+        if (recovery_clocks > 0) { --recovery_clocks; return false; }
+        return !stuck_data;
+    }
+    assert(0);
+    return false;
+}
+void gpio_pull_up(unsigned p) {assert(p<30); pulled_mask |= 1u<<p; deinited_mask &= ~(1u<<p);}
+void gpio_disable_pulls(unsigned p) {assert(p<30); pulled_mask &= ~(1u<<p);}
+void gpio_deinit(unsigned p) {assert(p<30); deinited_mask |= 1u<<p;}
 bool pio_sm_is_claimed(int p,unsigned s) {(void)p;assert(s==1);return claimed;}
 bool pio_can_add_program(int p,const int *x) {(void)p;(void)x;return true;}
-void pio_sm_claim(int p,unsigned s) {(void)p;assert(s==1);claimed=true;}
-unsigned pio_add_program(int p,const int *x) {(void)p;(void)x;return 8;}
-void pio_sm_init(int p,unsigned s,unsigned o,const pio_sm_config *c) {(void)p;(void)s;(void)o;(void)c;}
-void pio_sm_set_pins_with_mask(int p,unsigned s,uint32_t v,uint32_t m) {(void)p;(void)s;(void)m;assert(v==0);}
-void pio_sm_set_pindirs_with_mask(int p,unsigned s,uint32_t v,uint32_t m) {(void)p;(void)s;assert(m==((1u<<14)|(1u<<15)));dirs=v;}
+void pio_sm_claim(int p,unsigned s) {(void)p;assert(s==1 && !claimed);claimed=true;}
+unsigned pio_add_program(int p,const int *x) {(void)p;(void)x;++prog_adds;return 8;}
+void pio_sm_init(int p,unsigned s,unsigned o,const pio_sm_config *c) {
+    (void)p;(void)s;(void)o;last_cfg=*c;
+    active_mask=(1u<<c->out_pin)|(1u<<c->sideset_pin);
+}
+void pio_sm_set_pins_with_mask(int p,unsigned s,uint32_t v,uint32_t m) {(void)p;(void)s;assert(v==0 && m==active_mask);}
+void pio_sm_set_pindirs_with_mask(int p,unsigned s,uint32_t v,uint32_t m) {(void)p;(void)s;assert(m==active_mask);dirs=v;}
 void pio_sm_set_enabled(int p,unsigned s,bool e) {(void)p;(void)s;enabled=e;}
 void pio_sm_clear_fifos(int p,unsigned s) {(void)p;(void)s;}
 void pio_sm_restart(int p,unsigned s) {(void)p;(void)s;}
 void pio_sm_exec(int p,unsigned s,unsigned i) {(void)p;(void)s;assert(i==(8|4096));}
-void pio_gpio_init(int p,unsigned s) {(void)p;assert(s==14 || s==15);}
+void pio_gpio_init(int p,unsigned s) {(void)p;assert(s==cur_sda || s==cur_scl);}
 void pio_sm_put(int p,unsigned s,uint32_t v) {
     (void)p;(void)s;assert(enabled && v<=1);
     unsigned n=bits/9, b=bits%9;assert(n<32);
@@ -93,7 +109,11 @@ static void clear(void) {bits=0;nack_byte=0;block_bit=0;stuck_clock=false;stuck_
 int main(void) {
     const uint8_t data[]={0x00,0xa5,0xff};
     assert(oled_i2c_write(0x3c,data,3,2000)<0);
-    assert(oled_i2c_init());
+    assert(!oled_i2c_init(15,15));
+    assert(!oled_i2c_init(30,14));
+    cur_sda=15; cur_scl=14;
+    assert(oled_i2c_init(15,14));
+    assert(prog_adds==1 && last_cfg.out_pin==15 && last_cfg.sideset_pin==14 && last_cfg.jmp_pin==14);
     assert(oled_i2c_write(0x3c,data,3,2000)==3);
     assert(bits==36 && bytes[0]==0x78 && bytes[1]==0 && bytes[2]==0xa5 && bytes[3]==0xff);
     assert(!enabled && dirs==0);
@@ -112,6 +132,21 @@ int main(void) {
     clear();assert(oled_i2c_write(0x3c,data,3,2000)==3);
     assert(oled_i2c_write(0x80,data,3,2000)<0);
     assert(oled_i2c_write(0x3c,0,3,2000)<0);
+    /* Switch to swapped v2.1 pins and then prototype GP16/GP17 with SDA bus recovery. */
+    cur_sda=14; cur_scl=15;
+    assert(oled_i2c_init(14,15));
+    assert(prog_adds==1 && last_cfg.out_pin==14 && last_cfg.sideset_pin==15);
+    clear();assert(oled_i2c_write(0x3c,data,3,2000)==3);
+    cur_sda=16; cur_scl=17; recovery_clocks=3;
+    assert(oled_i2c_init(16,17));
+    assert(prog_adds==1 && last_cfg.out_pin==16 && last_cfg.sideset_pin==17);
+    assert((deinited_mask & ((1u<<14)|(1u<<15))) == ((1u<<14)|(1u<<15)));
+    assert((pulled_mask & ((1u<<14)|(1u<<15))) == 0);
+    assert(recovery_clocks==0 && dirs==0);
+    clear();assert(oled_i2c_write(0x3c,data,3,2000)==3);
+    oled_i2c_deinit();
+    assert((deinited_mask & ((1u<<16)|(1u<<17))) == ((1u<<16)|(1u<<17)));
+    assert(oled_i2c_write(0x3c,data,3,2000)<0);
 }
 ''')
     exe=path/'test'

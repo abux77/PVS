@@ -1,4 +1,6 @@
-/* SSD1306 128x64, PIO0 SM1 I2C SDA GP15 / SCL GP14. No DMA/IRQ resources; audio IRQs stay enabled.
+/* SSD1306 128x64, PIO0 SM1 I2C with auto-detected pinout:
+ * v2.0 PCB (SDA GP15 / SCL GP14, 180 deg), v2.1 PCB (SDA GP14 / SCL GP15, 180 deg),
+ * and prototype (SDA GP16 / SCL GP17, 0 deg). No DMA/IRQ resources; audio IRQs stay enabled.
  * Page addressing commands follow the Solomon Systech SSD1306 datasheet.
  * Each task sends at most 16 pixels-columns (plus address commands), bounded
  * by two 2 ms I2C timeouts. Missing/faulty displays disable themselves. */
@@ -16,6 +18,9 @@
 
 static uint8_t frame[1024], sent[1024];
 static uint8_t address;
+static unsigned active_sda = PVS_OLED_SDA;
+static unsigned active_scl = PVS_OLED_SCL;
+static bool rotated = true;
 static bool online;
 static bool inverted, sent_inverted;
 static int last_result, probe_result[2];
@@ -206,24 +211,54 @@ static bool write_bytes(const uint8_t *data, size_t size) {
     last_result = oled_i2c_write(address, data, size, 2000);
     return last_result == (int)size;
 }
+typedef struct {
+    unsigned sda;
+    unsigned scl;
+    bool rotated;
+} oled_bus_config_t;
+
+static const oled_bus_config_t bus_configs[] = {
+    { PVS_OLED_SDA, PVS_OLED_SCL, true },
+    { PVS_OLED_V21_SDA, PVS_OLED_V21_SCL, true },
+    { PVS_OLED_PROTO_SDA, PVS_OLED_PROTO_SCL, false },
+};
+
 void oled_init(void) {
-    stage = "PIO init";
-    if (!oled_i2c_init()) return;
-    /* Probe the two SSD1306 addresses with display-off (no bus-wide scan). */
+    /* Probe the two SSD1306 addresses across supported PCB/prototype pinouts. */
     const uint8_t probe[] = {0, 0xae};
-    stage = "probe";
-    for (address=0x3c; address<=0x3d; ++address) {
-        bool found = write_bytes(probe,sizeof probe);
-        probe_result[address-0x3c] = last_result;
-        if (found) { online=true; break; }
+    online = false;
+    active_sda = PVS_OLED_SDA;
+    active_scl = PVS_OLED_SCL;
+    rotated = true;
+    for (unsigned i = 0; i < sizeof bus_configs / sizeof bus_configs[0]; ++i) {
+        stage = "PIO init";
+        if (!oled_i2c_init(bus_configs[i].sda, bus_configs[i].scl)) return;
+        stage = "probe";
+        for (address = 0x3c; address <= 0x3d; ++address) {
+            bool found = write_bytes(probe, sizeof probe);
+            probe_result[address - 0x3c] = last_result;
+            if (found) {
+                active_sda = bus_configs[i].sda;
+                active_scl = bus_configs[i].scl;
+                rotated = bus_configs[i].rotated;
+                online = true;
+                break;
+            }
+        }
+        if (online) break;
     }
-    if (!online) return;
+    if (!online) {
+        oled_i2c_deinit();
+        return;
+    }
     const uint8_t setup[] = {0,0xae,0xd5,0x80,0xa8,0x3f,0xd3,0,0x40,
-        /* Rotate 180 degrees from the prototype mounting, for the new PCB. */
-        0x8d,0x14,0x20,0x02,0xa1,0xc8,0xda,0x12,0x81,0x7f,
+        /* PCB revisions mount the panel rotated 180 degrees relative to the prototype. */
+        0x8d,0x14,0x20,0x02,
+        (uint8_t)(rotated ? 0xa1 : 0xa0), (uint8_t)(rotated ? 0xc8 : 0xc0),
+        0xda,0x12,0x81,0x7f,
         0xd9,0xf1,0xdb,0x40,0xa4,0xa6,0x2e,0xaf};
     stage = "setup";
-    if (!write_bytes(setup,sizeof setup)) { online=false; ++failures; return; }
+    if (!write_bytes(setup, sizeof setup)) { online = false; ++failures; return; }
     stage = "ready";
     memcpy(frame,oled_boot_logo,sizeof frame);
     /* Complement every byte so all initial chunks are sent, even solid ones. */
@@ -286,8 +321,9 @@ void oled_task(void) {
     }
 }
 void oled_print_status(void) {
-    printf("OLED: SSD1306 128x64 PIO0 SM1 I2C SDA GP%d SCL GP%d, %s, address 0x%02x, errors%u\n",
-           PVS_OLED_SDA,PVS_OLED_SCL,online?"online":"offline",address<=0x3d?address:0,failures);
+    printf("OLED: SSD1306 128x64 PIO0 SM1 I2C SDA GP%u SCL GP%u%s, %s, address 0x%02x, errors%u\n",
+           active_sda, active_scl, rotated ? "" : " (prototype)",
+           online ? "online" : "offline", address <= 0x3d ? address : 0, failures);
     printf("OLED diagnostic: stage=%s result=%d probe3C=%d probe3D=%d chunks=%u\n",
-           stage,last_result,probe_result[0],probe_result[1],chunks_sent);
+           stage, last_result, probe_result[0], probe_result[1], chunks_sent);
 }

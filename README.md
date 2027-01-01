@@ -221,8 +221,10 @@ See the [monochrome boot preview](docs/OLED_BOOT_PREVIEW.png). The bitmap is
 compiled into flash; regenerate it from `assets/pvs-logo.png` with
 `python3 tools/generate_oled_logo.py` (requires Pillow).
 
-Connect SDA to **GP15**, SCL to **GP14**, VCC to **3V3 OUT**, and GND to GND.
-The driver owns PIO0 SM1 (7 instructions, no DMA/IRQ) for open-drain I2C up to 400 kHz and probes addresses 0x3C then 0x3D at boot.
+Connect VCC to **3V3 OUT** and GND to GND. The driver owns PIO0 SM1 (7 instructions, no DMA/IRQ) for open-drain I2C up to 400 kHz and auto-detects the display at boot across addresses `0x3C`/`0x3D` and all three hardware pinouts:
+- **v2.0 PCB:** SDA **GP15**, SCL **GP14** (rotated 180°)
+- **v2.1 PCB:** SDA **GP14**, SCL **GP15** (rotated 180°)
+- **Prototype:** SDA **GP16**, SCL **GP17** (normal orientation)
 Use module pull-ups to 3.3 V (the firmware also enables GPIO weak pull-ups).
 
 The display uses the Audiowide font and three large lines:

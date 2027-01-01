@@ -146,9 +146,9 @@ Power-cycle and check that the complete PVS logo stays visible for three seconds
 then changes to the current mode. Check orientation (rotated 180 degrees for the
 current PCB mounting) and confirm buttons/audio still respond during the splash.
 
-1. With SDA GP15, SCL GP14, and 3.3 V power, reboot and check `status` reports
-   OLED online at `0x3C` or `0x3D`. Check readable orientation and full 128×64
-   area. Confirm the Audiowide font and three-line mode/pot layout fit cleanly,
+1. With 3.3 V power and OLED connected on any supported pinout (`SDA GP15 / SCL GP14` v2.0 PCB, `SDA GP14 / SCL GP15` v2.1 PCB, or `SDA GP16 / SCL GP17` prototype), reboot and check `status` reports
+   OLED online at `0x3C` or `0x3D` with the expected pins and readable orientation. Confirm the full 128×64
+   area and that the Audiowide font and three-line mode/pot layout fit cleanly,
    especially `CHROMATIC`, `DELAY FX`, `88200 HZ`, and `THROAT 255`.
 2. Select every mode (`VOICE`, `SAMPLE`, `DELAY`, `DELAY FX`, `CHROMATIC`, Bank),
    bank, and preset; check headings and settings. Play text and phonetic phrases,

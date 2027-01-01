@@ -27,3 +27,7 @@
 
 #define PVS_OLED_SDA 15
 #define PVS_OLED_SCL 14
+#define PVS_OLED_V21_SDA 14
+#define PVS_OLED_V21_SCL 15
+#define PVS_OLED_PROTO_SDA 16
+#define PVS_OLED_PROTO_SCL 17

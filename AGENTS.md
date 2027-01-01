@@ -46,7 +46,7 @@ Keep core 1 unused and run flash writes on core 0 only after audio stops.
 | Audio (optional comparison) | GP0, PIO0 SM0 (`-DPVS_AUDIO_PIO=ON`) | `src/audio_pio.c`, `src/audio_pwm.pio` |
 | 4×4 keypad matrix | Cols GP6–GP9, Rows GP10–GP13 (active-low, external 10 kΩ pull-ups on Pico 2), PIO1 SM0 + DMA | `src/matrix.c`, `src/matrix.pio` |
 | Dual potentiometers | Pot 1 GP26/ADC0, Pot 2 GP27/ADC1, ADC+DMA averaging, 800-count soft pickup | `src/pots.c` |
-| SSD1306 128×64 OLED | SDA GP15, SCL GP14, PIO0 SM1 I2C (no DMA/IRQ, bounded 16-col chunks) | `src/oled.c`, `src/oled_i2c.c`, `src/oled_i2c.pio` |
+| SSD1306 128×64 OLED | Auto-detected PIO0 SM1 I2C: GP15/GP14 (v2.0), GP14/GP15 (v2.1), or GP16/GP17 (prototype, 0°); no DMA/IRQ, bounded 16-col chunks | `src/oled.c`, `src/oled_i2c.c`, `src/oled_i2c.pio` |
 | 8× WS2812B LEDs | GP22, PIO | `src/ws2812.c`, `src/ws2812.pio` |
 | Composite USB | TinyUSB CDC serial + MSC (`PVS` disk) + USB MIDI (Ch 1) | `src/storage_usb.c`, `src/midi.c`, `src/usb_descriptors.c` |
 

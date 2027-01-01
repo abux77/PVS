@@ -26,15 +26,30 @@ static inline void gpio_pull_up(unsigned p) {(void)p;}
 #include <stddef.h>
 #include <string.h>
 uint32_t fake_time;
-static unsigned calls, data_calls, page, column;
-static uint8_t ram[1024];
+static unsigned calls, data_calls, page, column, cur_sda, cur_scl, init_calls;
+static uint8_t ram[1024], setup_remap, setup_comdir;
 static int mode;
-static bool fail, inverted;
-bool oled_i2c_init(void) {return mode!=3;}
+static bool fail, inverted, deinited;
+bool oled_i2c_init(unsigned sda, unsigned scl) {
+    ++init_calls;
+    cur_sda = sda;
+    cur_scl = scl;
+    deinited = false;
+    return mode != 3;
+}
+void oled_i2c_deinit(void) { deinited = true; }
 int oled_i2c_write(uint8_t addr,const uint8_t *data,size_t n,unsigned timeout) {
     ++calls;
     assert(timeout==2000 && n<=28);
-    if (mode==1 || fail || (mode==2 && addr==0x3c)) return -1;
+    if (mode==1 || fail) return -1;
+    if (mode==0 && !(cur_sda==15 && cur_scl==14 && addr==0x3c)) return -1;
+    if (mode==2 && !(cur_sda==15 && cur_scl==14 && addr==0x3d)) return -1;
+    if (mode==4 && !(cur_sda==14 && cur_scl==15 && addr==0x3c)) return -1;
+    if (mode==5 && !(cur_sda==16 && cur_scl==17 && addr==0x3c)) return -1;
+    if (n==27 && data[0]==0 && data[1]==0xae) {
+        setup_remap = data[13];
+        setup_comdir = data[14];
+    }
     if (n==2 && data[0]==0 && (data[1]==0xa7 || data[1]==0xa6)) inverted=data[1]==0xa7;
     if (n==4 && data[0]==0) {
         page=data[1]-0xb0;
@@ -55,6 +70,7 @@ int main(int argc,char **argv) {
     oled_show("NORMAL","SPEED 255","PITCH 255");
     for (unsigned i=0;i<100;++i) {fake_time+=1000;oled_task();}
     if (mode==1 || mode==3) {
+        if (mode==1) assert(init_calls==3 && deinited);
         assert(calls==initial && data_calls==0);
         uint8_t virtual_frame[1024]; bool polarity;
         assert(!oled_copy_display(virtual_frame,&polarity) && !polarity);
@@ -64,6 +80,13 @@ int main(int argc,char **argv) {
         assert(!oled_copy_display(virtual_frame,&polarity) && polarity);
         assert(calls==initial);
         return 0;
+    }
+    if (mode==0 || mode==2) {
+        assert(init_calls==1 && cur_sda==15 && cur_scl==14 && setup_remap==0xa1 && setup_comdir==0xc8);
+    } else if (mode==4) {
+        assert(init_calls==2 && cur_sda==14 && cur_scl==15 && setup_remap==0xa1 && setup_comdir==0xc8);
+    } else if (mode==5) {
+        assert(init_calls==3 && cur_sda==16 && cur_scl==17 && setup_remap==0xa0 && setup_comdir==0xc0);
     }
     assert(data_calls==64);
     assert(!memcmp(ram,oled_boot_logo,sizeof ram));
@@ -141,6 +164,6 @@ int main(int argc,char **argv) {
 ''')
     exe = path/'test'
     subprocess.run(shlex.split(os.environ.get('CC','cc'))+['-std=c11','-Wall','-Wextra','-Werror','-fsanitize=address,undefined','-I'+tmp,'-I'+str(root/'include'),'-I'+str(root/'src'),str(root/'src/oled.c'),str(path/'test.c'),'-o',str(exe)],check=True)
-    for mode in ('0','1','2','3'):
+    for mode in ('0','1','2','3','4','5'):
         subprocess.run([str(exe),mode],check=True)
-print('PASS: OLED dirty updates, bounds, both addresses and absent/failing bus')
+print('PASS: OLED dirty updates, bounds, pinout/orientation auto-detect and absent/failing bus')
